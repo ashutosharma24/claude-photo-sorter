@@ -13,9 +13,9 @@ Point Claude at your camera roll. It looks at every photo and video, sorts them 
 
 ## Start here (no coding needed)
 
-You need a Mac and a Claude plan. Windows and Linux work too, with a few less conveniences.
+You need a Mac or a Windows PC, and a Claude plan. Linux works too, with a few less conveniences.
 
-**1. Install Claude Code** from [claude.com/claude-code](https://claude.com/claude-code). Then open the **Terminal** app (press `⌘ Space`, type *Terminal*, press Enter), type `claude` and press Enter.
+**1. Install Claude Code** from [claude.com/claude-code](https://claude.com/claude-code). Then open a terminal (Mac: press `⌘ Space`, type *Terminal*, press Enter. Windows: press the Windows key, type *PowerShell*, press Enter), type `claude` and press Enter.
 
 **2. Paste this to Claude:**
 
@@ -44,7 +44,7 @@ It shows how long it usually takes, then sorts on its own while you watch every 
 
 The dashboard lives at **http://127.0.0.1:8765** while it's running. To open it again later, either:
 
-- double-click **Open Photo Sorter.command** in the `claude-photo-sorter` folder (it's in your home folder), or
+- double-click **Open Photo Sorter.command** (Mac) or **Open Photo Sorter.cmd** (Windows) in the `claude-photo-sorter` folder (it's in your home folder), or
 - tell Claude "open my photo sorter".
 
 Press **New sort** to sort a different folder, or send the copies somewhere else.
@@ -58,7 +58,7 @@ Press **New sort** to sort a different folder, or send the copies somewhere else
 | **Advanced** (in the setup card) | See the folders that will be made, remove any, or press **+** to add your own. Choose Claude or Jev. Try 200 photos first. |
 | **Click a folder** | Browse everything in it. Click a photo to see it full size, flip with the arrow keys, and **Move to** another folder if it's wrong. |
 | **Edit folders** | Rename folders and describe what goes in each. |
-| **Open sorted folder** | Opens the result in Finder. |
+| **Open sorted folder** | Opens the result in Finder (or File Explorer on Windows). |
 | ☀ / ☾ | Light or dark. |
 
 Want a look without your own photos? Run `./start.sh --demo`.
@@ -92,7 +92,14 @@ Want a look without your own photos? Run `./start.sh --demo`.
 ./start.sh          # opens http://127.0.0.1:8765
 ```
 
-Every step is also a script in `scripts/` (`scan.py`, `dupes.py`, `label_claude.py`, `label_jev.py`, `apply.py`). Agents read `CLAUDE.md` (or `AGENTS.md`) for the full playbook. Needs Python 3.9+, and ffmpeg for video previews (`brew install ffmpeg`).
+On Windows, in PowerShell (or just double-click **Open Photo Sorter.cmd**, which sets up on first run):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1     # once
+powershell -ExecutionPolicy Bypass -File .\start.ps1     # opens http://127.0.0.1:8765  (add -Demo for the demo)
+```
+
+Every step is also a script in `scripts/` (`scan.py`, `dupes.py`, `label_claude.py`, `label_jev.py`, `apply.py`). Agents read `CLAUDE.md` (or `AGENTS.md`) for the full playbook. Needs Python 3.9+, and ffmpeg for video previews (`brew install ffmpeg` on a Mac, `winget install Gyan.FFmpeg` on Windows).
 
 ## License
 

@@ -36,7 +36,7 @@ def env_key():
             return os.environ[name]
     env = os.path.join(ROOT, ".env")
     if os.path.exists(env):
-        for line in open(env):
+        for line in open(env, encoding="utf-8"):
             k, _, v = line.strip().partition("=")
             if k.strip() in ("JEV_KEY", "TYPESAFE_API_KEY") and v.strip():
                 return v.strip().strip('"').strip("'")

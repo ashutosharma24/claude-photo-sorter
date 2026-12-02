@@ -10,7 +10,7 @@ import glob, hashlib, io, json, mimetypes, os, random, re, shutil, subprocess, s
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import CATEGORIES, DATA, IMG, JEV_OUT, LABELS, ROOT, VID, WORK, load, save
+from common import CATEGORIES, DATA, IMG, JEV_OUT, LABELS, ROOT, VID, WORK, clean_path, find_claude, load, save
 
 PORT = int(os.environ.get("PORT", 8765))
 DASH = os.path.join(ROOT, "dashboard")
@@ -45,7 +45,7 @@ def state():
             "apply": bool(src.get("sorted")) and os.path.exists(os.path.join(DATA, "labels.json")),
         },
         "jev_key": has_jev_key(),
-        "claude_cli": bool(shutil.which("claude")),
+        "claude_cli": bool(find_claude()),
         "overrides": len(load(OVERRIDES, {})),
         "job": {k: job[k] for k in ("step", "running", "code", "phase", "phases", "done", "total", "started", "phase_started", "timings")}
                | {"log": job["log"][-40:], "now": time.time()},
@@ -79,7 +79,9 @@ def categories_fingerprint():
 
 def stream(cmd):
     """Run one script, keep its output for the log, and read PROGRESS lines."""
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT)
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")  # file names with any letters, on Windows too
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                         errors="replace", cwd=ROOT, env=env)
     for line in p.stdout:
         line = line.rstrip()
         m = re.match(r"PROGRESS (\d+) (\d+)", line)
@@ -107,13 +109,13 @@ def run_phase(name, cmd):
 
 
 def sort_all(args):
-    source = (args.get("source") or "").strip().rstrip("/")
+    source = clean_path(args.get("source"))
     dest = (args.get("dest") or "").strip()
     limit = int(args.get("limit") or 0)
     labeler = args.get("labeler") or "claude"
     if not source or not os.path.isdir(os.path.expanduser(source)):
         raise ValueError("Choose the folder with your photos first.")
-    if labeler == "claude" and not shutil.which("claude"):
+    if labeler == "claude" and not find_claude():
         raise ValueError("Claude Code is not installed, so it can't label the photos. Install it, or use Jev under Advanced.")
     if labeler == "jev" and not has_jev_key():
         raise ValueError("Add JEV_KEY=your-key to a .env file in this folder to use Jev.")
@@ -169,7 +171,7 @@ def run_single(step, args):
 
 def peek(source):
     """Count what is in a folder and make a few tiny previews, right after it is picked."""
-    source = os.path.expanduser(source.strip().rstrip("/"))
+    source = os.path.expanduser(clean_path(source))
     if not os.path.isdir(source):
         raise ValueError("That folder does not exist.")
     photos, videos, size, pics = 0, 0, 0, []
@@ -219,13 +221,16 @@ def open_path(path, reveal=False):
     if sys.platform == "darwin":
         subprocess.run(["open", "-R", path] if reveal else ["open", path])
     elif sys.platform.startswith("win"):
+        path = os.path.normpath(path)  # Explorer does not understand forward slashes
         subprocess.run(["explorer", "/select," + path] if reveal else ["explorer", path])
     else:
         subprocess.run(["xdg-open", os.path.dirname(path) if reveal else path])
 
 
 def pick_folder(prompt):
-    """Native macOS folder picker, shown in front of the browser."""
+    """Native folder picker (macOS or Windows), shown in front of the browser."""
+    if sys.platform.startswith("win"):
+        return pick_folder_windows(prompt)
     if sys.platform != "darwin":
         return None
     prompt = prompt.replace('"', "'")[:120]
@@ -234,6 +239,21 @@ def pick_folder(prompt):
               'end tell')
     r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
     return r.stdout.strip().rstrip("/") or None
+
+
+def pick_folder_windows(prompt):
+    """The Windows folder picker, through PowerShell, kept on top of the browser."""
+    script = (
+        "Add-Type -AssemblyName System.Windows.Forms;"
+        "$owner = New-Object System.Windows.Forms.Form -Property @{TopMost=$true; ShowInTaskbar=$false};"
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog;"
+        "$d.Description = $env:PICK_PROMPT; $d.ShowNewFolderButton = $true;"
+        "if ($d.ShowDialog($owner) -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.SelectedPath }")
+    env = dict(os.environ, PICK_PROMPT=prompt[:120])  # passed as data, never pasted into the script
+    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-NonInteractive", "-Command", script],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return clean_path(r.stdout.strip()) or None
 
 
 class H(SimpleHTTPRequestHandler):

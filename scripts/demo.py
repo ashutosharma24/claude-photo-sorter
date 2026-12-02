@@ -124,5 +124,5 @@ dupes = [g for g in dupes if g["dupes"][0] not in seen and not seen.add(g["dupes
 
 for name, obj in (("inventory.json", inv), ("labels.json", labels), ("dupes.json", dupes), ("categories.json", cats),
                   ("source.json", {"source": "~/Pictures/Camera roll (demo)"})):
-    json.dump(obj, open(os.path.join(OUT, name), "w"))
+    json.dump(obj, open(os.path.join(OUT, name), "w", encoding="utf-8"))
 print(f"Demo camera roll: {len(inv)} files in dashboard/demo/")

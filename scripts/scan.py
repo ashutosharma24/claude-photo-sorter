@@ -111,7 +111,7 @@ def process(args):
     sc = sidecar(path)
     if sc:
         try:
-            j = json.load(open(sc))
+            j = json.load(open(sc, encoding="utf-8"))
             rec["taken"] = int(j.get("photoTakenTime", {}).get("timestamp", 0)) or None
             g = j.get("geoData") or {}
             if g.get("latitude"):

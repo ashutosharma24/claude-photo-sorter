@@ -9,11 +9,11 @@ Originals are never moved, renamed or deleted. Also writes sorted.csv and duplic
 import csv, glob, os, shutil, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import CATEGORIES, DATA, JEV_OUT, LABELS, WORK, categories, load, save
+from common import CATEGORIES, DATA, JEV_OUT, LABELS, WORK, categories, clean_path, folder_name, load, save
 
 OVERRIDES = os.path.join(WORK, "overrides.json")
-src_dir = load(os.path.join(DATA, "source.json"), {}).get("source", "")
-default = os.path.join(os.path.dirname(src_dir.rstrip("/")), os.path.basename(src_dir.rstrip("/")) + " (sorted)") if src_dir else ""
+src_dir = clean_path(load(os.path.join(DATA, "source.json"), {}).get("source", ""))
+default = os.path.join(os.path.dirname(src_dir), os.path.basename(src_dir) + " (sorted)") if src_dir else ""
 dest = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else default)
 if not dest:
     sys.exit('Usage: python scripts/apply.py "/where/to/put/Sorted"')
@@ -67,7 +67,7 @@ def copy(src, dst):
 os.makedirs(dest, exist_ok=True)
 old = os.path.join(dest, "sorted.csv")
 if os.path.exists(old):  # rebuilding: remove only the copies this tool made last time
-    with open(old) as f:
+    with open(old, encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             p = os.path.join(dest, row["file"])
             if os.path.isfile(p):
@@ -75,13 +75,13 @@ if os.path.exists(old):  # rebuilding: remove only the copies this tool made las
     for d, subdirs, files in os.walk(dest, topdown=False):
         if d != dest and not os.listdir(d):
             os.rmdir(d)
-with open(os.path.join(dest, "sorted.csv"), "w", newline="") as fc, \
-     open(os.path.join(dest, "duplicates.csv"), "w", newline="") as fd:
+with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") as fc, \
+     open(os.path.join(dest, "duplicates.csv"), "w", newline="", encoding="utf-8") as fd:
     wc, wd = csv.writer(fc), csv.writer(fd)
     wc.writerow(["file", "folder", "original_path"])
     wd.writerow(["duplicate", "kept_copy", "type", "duplicate_path", "kept_path"])
     for n, r in enumerate(recs, 1):
-        folder = cats[labels[str(r["id"])]]["label"].replace("&", "and").replace("/", "-")
+        folder = folder_name(cats[labels[str(r["id"])]]["label"])
         if r["id"] in dupe_of:
             g = dupe_of[r["id"]]
             k = byid[g["keep"]]

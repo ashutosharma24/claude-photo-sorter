@@ -11,7 +11,11 @@ const fmt = n => Math.round(n).toLocaleString("en-US");
 const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB";
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const roughly = s => s < 50 ? "under a minute" : s < 90 ? "about a minute" : `about ${Math.round(s / 60)} min`;
-const tilde = p => (p || "").replace(/^\/Users\/[^/]+/, "~");
+const tilde = p => (p || "").replace(/^\/Users\/[^/]+/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~");
+const isWin = () => S.platform === "win32";
+const canPick = () => S.platform === "darwin" || isWin();  // native folder picker available
+const fileApp = () => isWin() ? "Explorer" : "Finder";
+const folderName = label => label.replace(/&/g, "and").replace(/[\/\\:*?"<>|]/g, "-").replace(/^[ .]+|[ .]+$/g, "") || "Folder";  // same rule as scripts/common.py
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -335,7 +339,7 @@ function renderPanel() {
 
 function setupCard() {
   const box = el("div", { class: "setup mx-rise" });
-  const mac = S.platform === "darwin";
+  const mac = canPick();
   const pathBox = (key, placeholder) => {
     const input = el("input", { class: "field", placeholder, value: pick[key] || "" });
     const use = el("button", { class: "mx-btn small solid", onclick: () => choose(key, input.value.trim()) }, "Use");
@@ -352,7 +356,7 @@ function setupCard() {
       el("p", {}, "A Google Photos or Apple Photos export, or any folder with photos and videos. Nothing in it gets moved or deleted."))));
     if (mac && pick.typing !== "source") box.append(el("div", { class: "acts" },
       el("button", { class: "mx-btn solid big-btn", onclick: () => pickFolder("source") }, icon("folder"), "Choose folder"), typeLink("source")));
-    else box.append(pathBox("source", "/Users/you/Pictures/Camera roll"));
+    else box.append(pathBox("source", isWin() ? "C:\\Users\\you\\Pictures\\Camera roll" : "/Users/you/Pictures/Camera roll"));
     if (S.source && S.source !== pick.source) box.append(el("button", { class: "linkish recent", onclick: () => choose("source", S.source) }, `Last time: ${tilde(S.source)}`));
     return box;
   }
@@ -366,7 +370,7 @@ function setupCard() {
   if (!pick.dest) {
     box.append(el("div", { class: "q" }, el("span", { class: "n" }, "2"), el("div", {},
       el("h2", {}, "Where should the sorted copies go?"),
-      el("p", {}, "Your originals stay where they are. On a Mac the copies take no extra space."))));
+      el("p", {}, "Your originals stay where they are." + (S.platform === "darwin" ? " On a Mac the copies take no extra space." : "")))));
     const sug = (pk && pk.suggested_dest) || pick.source + " (sorted)";
     if (mac && pick.typing !== "dest") box.append(el("div", { class: "acts col" },
       el("button", { class: "mx-btn solid big-btn", onclick: () => choose("dest", sug) }, icon("check"), "Next to my photos"),
@@ -468,8 +472,8 @@ function resetStageForSetup() {
 function sortWithClaude() {
   if (mode === "running") return;
   if (mode === "done") return replay();
-  if (!pick.source) return S.platform === "darwin" ? pickFolder("source") : (pick.typing = "source", renderPanel());
-  if (!pick.dest) return S.platform === "darwin" ? pickFolder("dest") : (pick.typing = "dest", renderPanel());
+  if (!pick.source) return canPick() ? pickFolder("source") : (pick.typing = "source", renderPanel());
+  if (!pick.dest) return canPick() ? pickFolder("dest") : (pick.typing = "dest", renderPanel());
   startSorting();
 }
 
@@ -643,7 +647,7 @@ function openFolder(c) {
     el("div", { class: "fb-dialog wide", role: "dialog", "aria-label": c.label },
       el("div", { class: "fb-head" }, el("h2", {}, c.emoji || "📁", ` ${c.label}`, el("span", { class: "mx-count" }, fmt(all.length))),
         el("div", { class: "acts" },
-          S.sorted && !DEMO ? el("button", { class: "mx-btn small", onclick: () => api("/api/open", { folder: c.key === "_dupes" ? "_Review/duplicates" : c.label.replace(/&/g, "and").replace(/\//g, "-") }) }, icon("folder"), "Open in Finder") : null,
+          S.sorted && !DEMO ? el("button", { class: "mx-btn small", onclick: () => api("/api/open", { folder: c.key === "_dupes" ? "_Review/duplicates" : folderName(c.label) }) }, icon("folder"), `Open in ${fileApp()}`) : null,
           el("button", { class: "mx-icon", onclick: closeAll, "aria-label": "Close" }, icon("x")))),
       all.length ? grid : el("p", { class: "mx-empty", style: "padding:22px" }, "Nothing in this folder yet."))));
 }

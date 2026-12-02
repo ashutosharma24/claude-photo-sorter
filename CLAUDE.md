@@ -20,6 +20,7 @@ They pasted something like "set up https://github.com/kairothq/claude-photo-sort
    - The dashboard is open in their browser.
    - Click **Choose folder** and pick their photos (a Google Takeout or Apple Photos export, or any folder), then pick where the sorted copies go, then **Start sorting**.
    - It runs by itself and shows progress. Folders can be changed under **Advanced**. To open it again later: double-click `Open Photo Sorter.command` in `~/claude-photo-sorter`, or ask you to "open my photo sorter".
+   **On Windows** use the PowerShell scripts instead: `powershell -ExecutionPolicy Bypass -File .\setup.ps1` (if Python is missing, point them to python.org; ffmpeg: offer `winget install Gyan.FFmpeg`), then run `powershell -ExecutionPolicy Bypass -File .\start.ps1` in the background. The launcher to double-click later is `Open Photo Sorter.cmd`. Wherever this file says `.venv/bin/python`, use `.venv\Scripts\python.exe`.
 5. Stay available. If they ask questions, answer from what you see in `dashboard/data/` and the server's `/api/state`.
 
 If they don't have an export yet, explain:
@@ -57,7 +58,7 @@ The open dashboard refreshes itself when these run.
 
 ## If something breaks
 
-- Port 8765 busy: `PORT=8766 ./start.sh`.
+- Port 8765 busy: `PORT=8766 ./start.sh` (Windows: `$env:PORT=8766; .\start.ps1`).
 - "claude command not found" during sorting: Claude Code isn't on PATH for the server. Restart with `./start.sh` from a terminal where `claude` works, or pick Jev under Advanced.
 - A batch failed: press Start sorting again. Finished batches are kept.
 - HEIC photos fail to open: `.venv/bin/pip install -U pillow-heif`.
