@@ -58,6 +58,7 @@ Press **New sort** to sort a different folder, or send the copies somewhere else
 | **Advanced** (in the setup card) | See the folders that will be made, remove any, or press **+** to add your own. Choose Claude or Jev. Try 200 photos first. |
 | **Click a folder** | Browse everything in it. Click a photo to see it full size, flip with the arrow keys, and **Move to** another folder if it's wrong. |
 | **Edit folders** | Rename folders and describe what goes in each. |
+| **People** | Optional. Finds faces and groups each person's photos (see below). Name them, then **Make People folders**. |
 | **Open sorted folder** | Opens the result in Finder (or File Explorer on Windows). |
 | ☀ / ☾ | Light or dark. |
 
@@ -79,10 +80,20 @@ Want a look without your own photos? Run `./start.sh --demo`.
 | Speed | About a minute per 1,000 files | About 75 seconds per 1,000 files |
 | Setup | Nothing | Put `JEV_KEY=your-key` in a `.env` file in this folder |
 
+### Group by people (optional)
+
+Tick **Also group photos by people** under **Advanced**, or press **People** after sorting. It finds the faces in your photos and puts each person's photos together. You type a name for each person (or mark them "Not someone I know"), merge any person who was split in two, and press **Make People folders** to get `People/<name>` folders next to the others. A photo with three named people is copied into all three.
+
+- It runs only on your computer, with OpenCV's [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT) and [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0) models, about 40 MB, downloaded once into `models/` and checked against a fixed checksum. Claude never sees the faces.
+- Grouping errs on the strict side: on the public LFW face set it put no wrong person and no stranger into a group, and kept 98% of each person's photos together. Real camera rolls are harder (babies growing up, side views, sunglasses), so expect to merge a few groups by hand.
+- Only people in 3 or more photos are shown. Videos and duplicates are skipped.
+- On its own: `.venv/bin/python scripts/faces.py` (`--regroup` groups again without looking at the photos again).
+
 ## Privacy
 
 - The dashboard only listens on `127.0.0.1`, so nothing else on your network can reach it.
 - Previews, labels and the file list stay in `dashboard/data/` and `work/`, which are never committed.
+- Face grouping is off unless you turn it on. Face fingerprints are biometric data: they stay in `work/faces/` and `dashboard/data/` on your computer and are deleted when you sort a different folder.
 - With Claude, the small previews are read by Claude Code the same way as anything else you share with it. With Jev, a 280px preview of each file goes to TypeSafe's API. Originals never leave your computer.
 
 ## Running it by hand

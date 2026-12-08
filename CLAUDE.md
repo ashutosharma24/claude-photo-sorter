@@ -6,7 +6,8 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 
 1. **Never move, rename or delete the user's original photos.** The tool only reads them and makes sorted copies. If they want duplicates deleted, show them `duplicates.csv` and let them do it.
 2. **Ask before anything that costs money.** Jev (TypeSafe) is billed per file. Run `label_jev.py --estimate`, show the files and tokens, and wait for a yes.
-3. **Keep their photos private.** Never commit anything in `dashboard/data/`, `dashboard/peek/`, `work/` or `.env`.
+3. **Keep their photos private.** Never commit anything in `dashboard/data/`, `dashboard/peek/`, `work/`, `models/` or `.env`.
+   Face grouping (`scripts/faces.py`) is opt-in and local. Don't look at face crops or name people yourself: the person names them in the dashboard. Never try to identify who someone is.
 4. One question at a time, with numbered options they can answer with a number.
 
 ## When someone gives you this repo's link (the usual case)
@@ -49,6 +50,7 @@ Photos fly into their folders as labels come in. After sorting: **Sort with Clau
 | Labels (Claude) | `.venv/bin/python scripts/label_claude.py` |
 | Labels (Jev, paid) | `.venv/bin/python scripts/label_jev.py --estimate`, then without `--estimate` |
 | Build folders | `.venv/bin/python scripts/apply.py "<output folder>"` |
+| People (optional) | `.venv/bin/python scripts/faces.py`, then the person names them under **People** in the dashboard and builds folders again |
 
 The open dashboard refreshes itself when these run.
 

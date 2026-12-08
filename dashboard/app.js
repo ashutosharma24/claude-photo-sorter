@@ -44,6 +44,7 @@ const ICONS = {
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
 };
 const svg = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
 const icon = n => { const s = el("span", { "data-icon": n }); s.innerHTML = svg(n); return s; };
@@ -66,7 +67,7 @@ $("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "
 let S = {};                                 // server state
 let mode = "loading";                       // setup | running | done
 let cats = [], catBy = {}, items = [], byId = {}, dupeIds = new Set(), labels = {};
-const pick = { source: null, dest: null, peek: null, advanced: false, labeler: "claude", sample: false, typing: null };
+const pick = { source: null, dest: null, peek: null, advanced: false, labeler: "claude", sample: false, faces: false, typing: null };
 let tiles = [], run = "idle", order = [], released = 0, landed = 0, t0 = 0;
 const queue = [], flown = new Set();
 const stats = { photos: 0, videos: 0, dupes: 0, saved: 0 };
@@ -113,6 +114,7 @@ function setHeader() {
   $("total").textContent = fmt(items.length);
   $("btnOpen").hidden = !(mode === "done" && S.sorted);
   $("btnNew").hidden = mode !== "done";
+  $("btnPeople").hidden = !(mode === "done" && !DEMO);
   $("k-checked-s").textContent = items.length && mode !== "setup" ? size(items.reduce((s, r) => s + r.bytes, 0)) + " in total" : "photos & videos";
   document.body.dataset.mode = mode;
 }
@@ -299,9 +301,10 @@ function phaseEstimates(files, bytes, scan = true) {
     dupes: 2 + Math.pow(files / 1000, 2) * 4,
     label: 12 + files * 0.012 + Math.ceil(batches / 4) * 14,
     apply: 2 + files * 0.018,
+    faces: 4 + files * 0.6,  // decoding full-size photos is the slow part (HEIC most of all)
   };
 }
-const NAMES = { scan: "Looking at every file", dupes: "Finding duplicates", label: "Claude is sorting your photos", apply: "Building your folders" };
+const NAMES = { scan: "Looking at every file", dupes: "Finding duplicates", label: "Claude is sorting your photos", apply: "Building your folders", faces: "Finding faces" };
 function overallProgress() {
   const j = S.job || {}; if (!j.phases || !j.phases.length) return 0;
   const est = runEstimates(), total = j.phases.reduce((s, p) => s + est[p], 0) || 1;
@@ -431,7 +434,9 @@ function advancedBox(files) {
     lab("claude", "Claude", "Uses your Claude plan. No key needed."),
     lab("jev", "Jev by TypeSafe ", S.jev_key ? `Fast image model, billed per file: about ${fmt(files * TOKENS_PER_FILE)} tokens.` : "Needs JEV_KEY=your-key in a .env file in this folder.",
       el("span", { class: "paid" }, "PAID")),
-    el("label", { class: "check-row" }, el("input", { type: "checkbox", checked: pick.sample, onchange: e => { pick.sample = e.target.checked; renderPanel(); } }), "Try 200 random files first"));
+    el("label", { class: "check-row" }, el("input", { type: "checkbox", checked: pick.sample, onchange: e => { pick.sample = e.target.checked; renderPanel(); } }), "Try 200 random files first"),
+    el("label", { class: "check-row" }, el("input", { type: "checkbox", checked: pick.faces, onchange: e => { pick.faces = e.target.checked; renderPanel(); } }),
+      "Also group photos by people (faces are found on this computer, never uploaded)"));
 }
 
 async function saveCats(next) {
@@ -486,7 +491,7 @@ async function startSorting() {
   }
   if (pick.labeler === "claude" && S.claude_cli === false) return toast("Claude Code isn't installed on this computer. Install it, or pick Jev under Advanced.");
   try {
-    S = await api("/api/sort", { source: pick.source, dest: pick.dest, labeler: pick.labeler, limit: pick.sample ? 200 : 0 });
+    S = await api("/api/sort", { source: pick.source, dest: pick.dest, labeler: pick.labeler, limit: pick.sample ? 200 : 0, faces: pick.faces });
   } catch (e) { return; }
   runInfo = { files: pick.sample ? Math.min(200, files) : files, bytes: pick.peek ? pick.peek.bytes * (pick.sample ? Math.min(1, 200 / Math.max(1, files)) : 1) : 0 };
   beginRunning();
@@ -549,7 +554,7 @@ function runCard() {
   const steps = (j.phases || []).map(p => {
     const idx = j.phases.indexOf(p), cur = j.phases.indexOf(j.phase);
     const state = j.phase === "done" || idx < cur ? "ok" : p === j.phase ? (failed ? "bad" : "now") : "";
-    return el("li", { class: state }, state === "ok" ? icon("check") : el("i", {}), { scan: "Scan", dupes: "Duplicates", label: "Label", apply: "Folders" }[p]);
+    return el("li", { class: state }, state === "ok" ? icon("check") : el("i", {}), { scan: "Scan", dupes: "Duplicates", label: "Label", apply: "Folders", faces: "Faces" }[p]);
   });
   const pct = j.total ? Math.round(j.done / j.total * 100) : 0;
   return el("div", { class: "run" },
@@ -652,6 +657,124 @@ function openFolder(c) {
       all.length ? grid : el("p", { class: "mx-empty", style: "padding:22px" }, "Nothing in this folder yet."))));
 }
 
+/* ---------- people: faces found on this computer (scripts/faces.py), named here ---------- */
+function browseGrid(all) {
+  const grid = el("div", { class: "browse" });
+  let shown = 0;
+  const more = () => {
+    grid.querySelector(".more")?.remove();
+    const from = shown;
+    all.slice(from, from + 120).forEach((it, k) => grid.append(el("button", { onclick: () => lightbox(all, from + k), "aria-label": it.name },
+      el("img", { src: it.src, alt: "", loading: "lazy" }))));
+    shown += 120;
+    if (shown < all.length) grid.append(el("button", { class: "mx-btn more", onclick: more }, `Show ${fmt(Math.min(120, all.length - shown))} more`));
+  };
+  more();
+  return grid;
+}
+
+async function waitForJob(onTick) {  // runs a single step on the server and waits for it
+  for (;;) {
+    await new Promise(r => setTimeout(r, 900));
+    let s; try { s = await fetch("/api/state", { cache: "no-store" }).then(r => r.json()); } catch (e) { continue; }
+    S = s; onTick && onTick(S.job);
+    if (!S.job.running) return S.job.code === 0;
+  }
+}
+
+async function runStep(step, extra, label, body) {
+  try { await api("/api/run", { step, ...extra }); } catch (e) { return false; }
+  const bar = el("i", { style: "width:0%" }), text = el("span", {}, label);
+  body.replaceChildren(el("div", { class: "people-wait" }, el("b", {}, text), el("div", { class: "pbar" }, bar)));
+  const ok = await waitForJob(j => {
+    bar.style.width = (j.total ? Math.round(j.done / j.total * 100) : 3) + "%";
+    if (j.total) text.textContent = `${label} · ${fmt(j.done)} of ${fmt(j.total)}`;
+  });
+  if (!ok) body.replaceChildren(el("pre", { class: "log" }, (S.job.log || []).slice(-8).join("\n")));
+  return ok;
+}
+
+async function openPeople() {
+  const body = el("div", { class: "people-body" });
+  const foot = el("div", { class: "fb-foot" });
+  const close = el("button", { class: "mx-icon", onclick: closeAll, "aria-label": "Close" }, icon("x"));
+  overlay(el("div", { class: "fb-scrim", onclick: e => e.target === e.currentTarget && closeAll() },
+    el("div", { class: "fb-dialog wide", role: "dialog", "aria-label": "People" },
+      el("div", { class: "fb-head" }, el("h2", {}, "👥 People"), el("div", { class: "acts" }, close)), body, foot)));
+
+  if (!S.steps || !S.steps.faces) {
+    body.replaceChildren(el("div", { class: "people-intro" },
+      el("h3", {}, "Group your photos by who is in them"),
+      el("p", {}, "Finds the faces in your photos and puts the same person's photos together. You then type a name for each person, and the next build makes a People folder for each one."),
+      el("p", { class: "meta" }, "It runs only on this computer with OpenCV's face models (about 40 MB, downloaded once). Faces are never uploaded, and Claude doesn't see them. Videos and duplicates are skipped.")));
+    foot.replaceChildren(el("span", { class: "spacer" }),
+      el("button", { class: "mx-btn solid", onclick: async () => { foot.replaceChildren(); if (await runStep("faces", {}, "Finding faces", body)) openPeople(); } }, "Find faces"));
+    return;
+  }
+  const data = await getJSON("people.json") || { people: [] };
+  const people = data.people, label = p => p.name || `Person ${people.indexOf(p) + 1}`;
+  let pending = Promise.resolve();
+  const count = el("span", { class: "meta" });
+  const make = el("button", { class: "mx-btn solid", onclick: async () => {
+    await pending;  // a name that is still saving counts too
+    foot.replaceChildren();
+    if (await runStep("people", { dest: S.sorted }, "Making People folders", body)) {
+      toast("People folders are ready, inside the sorted folder under People.");
+      openPeople();
+    }
+  } }, icon("folder"), "Make People folders");
+  const save = async (p, change) => {
+    try { await api("/api/people", { key: p.key, ...change }); Object.assign(p, change); } catch (e) { return false; }
+    return true;
+  };
+  const showPhotos = p => {
+    const all = p.files.map(id => byId[id]).filter(Boolean);
+    body.replaceChildren(el("div", { class: "people-back" },
+      el("button", { class: "mx-btn small", onclick: openPeople }, icon("left"), "All people"),
+      el("b", {}, label(p)), el("span", { class: "mx-count" }, fmt(all.length))), browseGrid(all));
+    paintIcons(body);
+  };
+  const personCard = p => {
+    const name = el("input", { class: "field", value: p.name, placeholder: "Who is this?", "aria-label": `Name for ${label(p)}` });
+    const commit = async () => {
+      if (name.value.trim() === p.name || !await save(p, { name: name.value.trim() })) return;
+      body.querySelectorAll(`option[value="${p.key}"]`).forEach(o => o.textContent = label(p));  // other cards' "Same person as…" menus
+      const named = people.filter(o => o.name && !o.hidden).length;
+      count.textContent = named ? `${named} named` : "Name someone to get a folder for them";
+      make.disabled = !named || !S.sorted;
+      toast(p.name ? `Saved: ${p.name}` : "Name removed");
+    };
+    name.onkeydown = e => { if (e.key === "Enter") name.blur(); };
+    name.onblur = () => { pending = pending.then(commit); };
+    const others = people.filter(o => o !== p && !o.hidden);
+    const same = el("select", { class: "mx-select", "aria-label": `Merge ${label(p)} with`, onchange: async e => {
+      if (!e.target.value) return;
+      try { await api("/api/people", { merge: [e.target.value, p.key] }); } catch (err) { return; }
+      toast("Merged"); openPeople();
+    } }, el("option", { value: "" }, "Same person as…"), others.map(o => el("option", { value: o.key }, label(o))));
+    return el("div", { class: "person" + (p.hidden ? " hidden" : "") },
+      el("button", { class: "face", onclick: () => showPhotos(p), "aria-label": `See ${label(p)}'s photos` },
+        el("img", { src: `data/faces/${p.cover}.jpg`, alt: "" }), el("span", { class: "n" }, `${fmt(p.files.length)} photos`)),
+      p.hidden ? el("b", {}, label(p)) : name,
+      el("div", { class: "row" },
+        p.hidden ? null : same,
+        el("button", { class: "mx-btn small ghost", onclick: async () => { if (await save(p, { hidden: !p.hidden })) openPeople(); } }, p.hidden ? "Show again" : "Not someone I know")));
+  };
+  const shown = people.filter(p => !p.hidden), hidden = people.filter(p => p.hidden);
+  body.replaceChildren(
+    shown.length ? el("div", { class: "people-grid" }, shown.map(personCard))
+      : el("p", { class: "mx-empty", style: "padding:22px" }, "No one appears in 3 or more photos yet."),
+    el("p", { class: "note people-note" }, `${fmt(data.photos_with_faces || 0)} photos have faces. ${fmt(data.ungrouped_faces || 0)} faces seen in fewer than 3 photos are left out. Give two groups the same name, or use "Same person as…", when one person was split in two.`),
+    hidden.length ? el("details", { class: "people-hidden" }, el("summary", {}, `Not someone I know (${hidden.length})`), el("div", { class: "people-grid" }, hidden.map(personCard))) : null);
+  const named = shown.filter(p => p.name).length;
+  count.textContent = named ? `${named} named` : "Name someone to get a folder for them";
+  make.disabled = !named || !S.sorted;
+  foot.replaceChildren(
+    el("button", { class: "mx-btn", onclick: async () => { foot.replaceChildren(); if (await runStep("faces", {}, "Checking new photos for faces", body)) openPeople(); } }, "Look again"),
+    el("span", { class: "spacer" }), count, make);
+  paintIcons($("overlay"));
+}
+
 let lbKeys = () => {};
 function lightbox(list, i) {
   const it = list[i];
@@ -729,6 +852,7 @@ async function init() {
 $("go").onclick = sortWithClaude;
 $("btnNew").onclick = newSort;
 $("btnFolders").onclick = openFolders;
+$("btnPeople").onclick = openPeople;
 $("btnOpen").onclick = () => api("/api/open", {}).catch(() => {});
 addEventListener("keydown", e => {
   if (e.target.matches("input, textarea, select") || $("overlay").children.length) return;

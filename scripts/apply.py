@@ -64,6 +64,61 @@ def copy(src, dst):
     shutil.copy2(src, dst)
 
 
+def place(r, folder, wc):
+    """Copy one file into dest/folder (a new name if one is taken) and list it in sorted.csv."""
+    out_dir = os.path.join(dest, folder)
+    os.makedirs(out_dir, exist_ok=True)
+    target = os.path.join(out_dir, r["name"])
+    if os.path.exists(target):  # same name from another folder/year
+        b, e = os.path.splitext(r["name"])
+        target = os.path.join(out_dir, f"{b}__{r['id']}{e}")
+    if not os.path.exists(target):
+        copy(r["path"], target)
+    wc.writerow([os.path.relpath(target, dest), folder, r["path"]])
+
+
+# named people only: unnamed groups and "not someone I know" get no folder
+people = [p for p in load(os.path.join(DATA, "people.json"), {}).get("people", []) if p.get("name", "").strip() and not p.get("hidden")]
+merged = {}
+for p in people:  # two groups given the same name are one person
+    key = folder_name(p["name"].strip()).lower()
+    if key in merged:
+        merged[key]["files"] = sorted(set(merged[key]["files"]) | set(p["files"]))
+    else:
+        merged[key] = {"name": p["name"].strip(), "files": list(p["files"])}
+people = list(merged.values())
+
+
+def is_people(folder):
+    return folder.replace("\\", "/").split("/")[0] == "People"
+
+
+if "--people-only" in sys.argv:  # rebuild just People/<name>; every other folder stays as it is
+    listing = os.path.join(dest, "sorted.csv")
+    if not os.path.exists(listing):
+        sys.exit("Build the folders first, then the People folders.")
+    with open(listing, encoding="utf-8-sig") as f:
+        head, *rows = list(csv.reader(f))
+    for row in rows:
+        if is_people(row[1]) and os.path.isfile(os.path.join(dest, row[0])):
+            os.remove(os.path.join(dest, row[0]))
+    for d, subdirs, files in os.walk(os.path.join(dest, "People"), topdown=False):
+        if not os.listdir(d):
+            os.rmdir(d)
+    with open(listing, "w", newline="", encoding="utf-8") as fc:
+        wc = csv.writer(fc)
+        wc.writerow(head)
+        wc.writerows(r for r in rows if not is_people(r[1]))
+        todo = [(p, byid[i]) for p in people for i in p["files"] if i in byid and i not in dupe_of]
+        for n, (p, r) in enumerate(todo, 1):
+            place(r, os.path.join("People", folder_name(p["name"])), wc)
+            if n % 10 == 0 or n == len(todo):
+                print(f"PROGRESS {n} {len(todo)}", flush=True)
+    print(f"People folders in {os.path.join(dest, 'People')}")
+    for p in people:
+        print(f"  {folder_name(p['name']):24} {sum(1 for i in p['files'] if i in byid and i not in dupe_of)}")
+    sys.exit()
+
 os.makedirs(dest, exist_ok=True)
 old = os.path.join(dest, "sorted.csv")
 if os.path.exists(old):  # rebuilding: remove only the copies this tool made last time
@@ -87,19 +142,16 @@ with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") a
             k = byid[g["keep"]]
             wd.writerow([r["name"], k["name"], g["type"], r["path"], k["path"]])
             folder = os.path.join("_Review", "duplicates")
-        out_dir = os.path.join(dest, folder)
-        os.makedirs(out_dir, exist_ok=True)
-        target = os.path.join(out_dir, r["name"])
-        if os.path.exists(target):  # same name from another folder/year
-            b, e = os.path.splitext(r["name"])
-            target = os.path.join(out_dir, f"{b}__{r['id']}{e}")
-        if not os.path.exists(target):
-            copy(r["path"], target)
-        wc.writerow([os.path.relpath(target, dest), folder, r["path"]])
+        place(r, folder, wc)
         if n % 25 == 0 or n == len(recs):
             print(f"PROGRESS {n} {len(recs)}", flush=True)
         if n % 500 == 0:
             print(f"  copied {n}/{len(recs)}", flush=True)
+    # People/<name>: one more copy of each photo for every named person in it (scripts/faces.py)
+    for p in people:
+        for i in p["files"]:
+            if i in byid and i not in dupe_of:
+                place(byid[i], os.path.join("People", folder_name(p["name"])), wc)
 
 counts = {}
 for r in recs:
@@ -109,5 +161,7 @@ print(f"Sorted into {dest}")
 for k, c in cats.items():
     print(f"  {c['label']:24} {counts.get(k, 0)}")
 print(f"  {'_Review/duplicates':24} {len(dupe_of)}")
+for p in people:
+    print(f"  {'People/' + folder_name(p['name']):24} {sum(1 for i in p['files'] if i in byid and i not in dupe_of)}")
 if missing or fixed:
     print(f"  ({missing} files had no label and {fixed} had a wrong-type label; they went to the last folder of their kind)")

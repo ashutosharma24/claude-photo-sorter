@@ -8,3 +8,5 @@ work/
 __pycache__/
 .DS_Store
 .claude/
+# face models, downloaded on first use (scripts/faces.py)
+models/
