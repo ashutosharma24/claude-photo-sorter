@@ -20,6 +20,12 @@ if not dest:
 if src_dir and os.path.abspath(dest).startswith(os.path.abspath(src_dir) + os.sep):
     sys.exit("Put the sorted folders outside the photos folder, or the next scan would count them twice.")
 recs = load(os.path.join(DATA, "inventory.json"))
+gone = [r for r in recs if not os.path.exists(r["path"])]
+if gone and "--people-only" not in sys.argv and os.path.exists(os.path.join(dest, "sorted.csv")):
+    # a rebuild removes the old copies first: never do that when they may be the only ones left
+    sys.exit(f"{len(gone)} of the original photos are no longer where they were scanned (for example {gone[0]['path']}). "
+             "Your sorted folders may be the only copy now, so they were left exactly as they are. "
+             "To sort again, scan the folder the photos are in now (New sort). People folders still work.")
 cats = {c["key"]: c for c in categories()}
 dupes = load(os.path.join(DATA, "dupes.json"), [])
 
@@ -64,8 +70,8 @@ def copy(src, dst):
     shutil.copy2(src, dst)
 
 
-def place(r, folder, wc):
-    """Copy one file into dest/folder (a new name if one is taken) and list it in sorted.csv."""
+def place(r, folder, wc, src=None):
+    """Copy one file (from src, else its original) into dest/folder (a new name if one is taken) and list it in sorted.csv."""
     out_dir = os.path.join(dest, folder)
     os.makedirs(out_dir, exist_ok=True)
     target = os.path.join(out_dir, r["name"])
@@ -73,7 +79,7 @@ def place(r, folder, wc):
         b, e = os.path.splitext(r["name"])
         target = os.path.join(out_dir, f"{b}__{r['id']}{e}")
     if not os.path.exists(target):
-        copy(r["path"], target)
+        copy(src or r["path"], target)
     wc.writerow([os.path.relpath(target, dest), folder, r["path"]])
 
 
@@ -109,12 +115,24 @@ if "--people-only" in sys.argv:  # rebuild just People/<name>; every other folde
         wc = csv.writer(fc)
         wc.writerow(head)
         wc.writerows(r for r in rows if not is_people(r[1]))
+        # originals deleted to save space? the sorted copy of the same photo works just as well
+        sorted_copy = {r[2]: os.path.join(dest, r[0]) for r in rows if not is_people(r[1])}
         todo = [(p, byid[i]) for p in people for i in p["files"] if i in byid and i not in dupe_of]
+        lost, from_copies = 0, 0
         for n, (p, r) in enumerate(todo, 1):
-            place(r, os.path.join("People", folder_name(p["name"])), wc)
+            src = r["path"] if os.path.exists(r["path"]) else sorted_copy.get(r["path"])
+            if src and os.path.exists(src):
+                from_copies += src != r["path"]
+                place(r, os.path.join("People", folder_name(p["name"])), wc, src)
+            else:
+                lost += 1
             if n % 10 == 0 or n == len(todo):
                 print(f"PROGRESS {n} {len(todo)}", flush=True)
     print(f"People folders in {os.path.join(dest, 'People')}")
+    if from_copies:
+        print(f"  ({from_copies} photos were copied from the sorted folders because their originals are gone)")
+    if lost:
+        print(f"  ({lost} photos were skipped: neither the original nor a sorted copy was found)")
     for p in people:
         print(f"  {folder_name(p['name']):24} {sum(1 for i in p['files'] if i in byid and i not in dupe_of)}")
     sys.exit()

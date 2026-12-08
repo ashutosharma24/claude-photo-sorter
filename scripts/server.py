@@ -67,6 +67,26 @@ def live_labels():
     return out
 
 
+_copies = {"key": None, "map": {}}
+
+
+def sorted_copy(original):
+    """Where the sorted copy of an original is, for when the original was deleted (read from sorted.csv)."""
+    dest = load(os.path.join(DATA, "source.json"), {}).get("sorted")
+    listing = dest and os.path.join(dest, "sorted.csv")
+    if not listing or not os.path.exists(listing):
+        return None
+    key = (listing, os.path.getmtime(listing))
+    if _copies["key"] != key:
+        import csv
+        with open(listing, encoding="utf-8-sig") as f:
+            rows = list(csv.reader(f))[1:]
+        _copies.update(key=key, map={r[2]: os.path.join(dest, r[0]) for r in rows
+                                     if not r[1].replace("\\", "/").startswith("People")})
+    p = _copies["map"].get(original)
+    return p if p and os.path.exists(p) else None
+
+
 def people_summary():
     ppl = load(PEOPLE, {}).get("people", [])
     return {"groups": len([p for p in ppl if not p.get("hidden")]),
@@ -338,9 +358,9 @@ class H(SimpleHTTPRequestHandler):
     def send_original(self, i):
         inv = load(os.path.join(DATA, "inventory.json"), [])
         rec = next((r for r in inv if r["id"] == i), None)
-        if not rec or not os.path.exists(rec["path"]):
+        path = rec and (rec["path"] if os.path.exists(rec["path"]) else sorted_copy(rec["path"]))
+        if not path:
             return self.send_error(404)
-        path = rec["path"]
         if rec["ext"] in (".heic", ".heif", ".tif", ".tiff", ".bmp"):  # browsers can't show these: convert
             from PIL import Image, ImageOps
             try:
@@ -424,7 +444,10 @@ class H(SimpleHTTPRequestHandler):
                 src = load(os.path.join(DATA, "source.json"), {})
                 if body.get("id") is not None:
                     rec = next(r for r in load(os.path.join(DATA, "inventory.json")) if r["id"] == int(body["id"]))
-                    open_path(rec["path"], reveal=True)
+                    where = rec["path"] if os.path.exists(rec["path"]) else sorted_copy(rec["path"])
+                    if not where:
+                        raise ValueError("The original of this photo is gone, and no sorted copy was found.")
+                    open_path(where, reveal=True)
                 elif src.get("sorted"):
                     folder = body.get("folder")
                     path = os.path.join(src["sorted"], folder) if folder else src["sorted"]
