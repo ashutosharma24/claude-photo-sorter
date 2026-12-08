@@ -10,13 +10,14 @@ import glob, hashlib, io, json, mimetypes, os, random, re, shutil, subprocess, s
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import CATEGORIES, DATA, IMG, JEV_OUT, LABELS, ROOT, VID, WORK, clean_path, find_claude, load, save
+from common import CATEGORIES, DATA, IMG, JEV_OUT, LABELS, ROOT, VID, WORK, clean_path, find_claude, load, save, sorted_copy
 
 PORT = int(os.environ.get("PORT", 8765))
 DASH = os.path.join(ROOT, "dashboard")
 PEEK = os.path.join(DASH, "peek")
 OVERRIDES = os.path.join(WORK, "overrides.json")
 PEOPLE = os.path.join(DATA, "people.json")
+REELS = os.path.join(DATA, "reels.json")
 SCRIPTS = os.path.join(ROOT, "scripts")
 PY = sys.executable
 job = {"step": None, "running": False, "log": [], "code": None, "phase": None, "phases": [], "done": 0, "total": 0,
@@ -45,10 +46,13 @@ def state():
             "jev_labels": os.path.exists(JEV_OUT),
             "apply": bool(src.get("sorted")) and os.path.exists(os.path.join(DATA, "labels.json")),
             "faces": os.path.exists(PEOPLE),
+            "reels": os.path.exists(REELS),
         },
         "jev_key": has_jev_key(),
         "claude_cli": bool(find_claude()),
         "people": people_summary(),
+        "reels": [{k: r[k] for k in ("n", "name", "title", "caption", "kind", "seconds", "cover")} for r in load(REELS, [])],
+        "ffmpeg": bool(shutil.which("ffmpeg")),
         "overrides": len(load(OVERRIDES, {})),
         "job": {k: job[k] for k in ("step", "running", "code", "phase", "phases", "done", "total", "started", "phase_started", "timings")}
                | {"log": job["log"][-40:], "now": time.time()},
@@ -65,26 +69,6 @@ def live_labels():
         if "key" in v and (v.get("confidence", 0) >= 0.7 or k not in out):
             out[k] = v["key"]
     return out
-
-
-_copies = {"key": None, "map": {}}
-
-
-def sorted_copy(original):
-    """Where the sorted copy of an original is, for when the original was deleted (read from sorted.csv)."""
-    dest = load(os.path.join(DATA, "source.json"), {}).get("sorted")
-    listing = dest and os.path.join(dest, "sorted.csv")
-    if not listing or not os.path.exists(listing):
-        return None
-    key = (listing, os.path.getmtime(listing))
-    if _copies["key"] != key:
-        import csv
-        with open(listing, encoding="utf-8-sig") as f:
-            rows = list(csv.reader(f))[1:]
-        _copies.update(key=key, map={r[2]: os.path.join(dest, r[0]) for r in rows
-                                     if not r[1].replace("\\", "/").startswith("People")})
-    p = _copies["map"].get(original)
-    return p if p and os.path.exists(p) else None
 
 
 def people_summary():
@@ -132,8 +116,10 @@ def clear_library():
             os.remove(f)
     for d in (LABELS, os.path.join(WORK, "sheets"), os.path.join(WORK, "faces"), os.path.join(DATA, "faces")):
         shutil.rmtree(d, ignore_errors=True)
-    if os.path.exists(PEOPLE):
-        os.remove(PEOPLE)
+    for f in (PEOPLE, REELS):
+        if os.path.exists(f):
+            os.remove(f)
+    shutil.rmtree(os.path.join(DATA, "reels"), ignore_errors=True)
 
 
 def categories_fingerprint():
@@ -224,6 +210,7 @@ def run_single(step, args):
         "dupes": ["dupes.py"], "estimate": ["label_jev.py", "--estimate"], "jev": ["label_jev.py"],
         "claude": ["label_claude.py"], "apply": ["apply.py", args.get("dest", "")],
         "faces": ["faces.py"], "regroup": ["faces.py", "--regroup"], "people": ["apply.py", args.get("dest", ""), "--people-only"],
+        "reels": ["reels.py"] + ([] if args.get("claude", True) else ["--no-claude"]) + ["--max", str(int(args.get("max") or 12))],
     }
     if step not in cmds:
         raise ValueError("unknown step")
@@ -353,6 +340,12 @@ class H(SimpleHTTPRequestHandler):
         m = re.match(r"^/api/file/(\d+)$", u.path)
         if m:
             return self.send_original(int(m.group(1)))
+        m = re.match(r"^/api/reel/(\d+)$", u.path)
+        if m:
+            reel = next((r for r in load(REELS, []) if r["n"] == int(m.group(1))), None)
+            if not reel or not os.path.exists(reel["file"]):
+                return self.send_error(404)
+            return self.send_file(reel["file"], "video/mp4")
         return super().do_GET()
 
     def send_original(self, i):
@@ -378,10 +371,14 @@ class H(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             return self.wfile.write(b)
-        size = os.path.getsize(path)
         ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
         if rec["ext"] == ".mov":
             ctype = "video/mp4"  # most iPhone .mov files play fine as mp4
+        self.send_file(path, ctype)
+
+    def send_file(self, path, ctype):
+        """Send a file, honouring Range requests so videos can seek."""
+        size = os.path.getsize(path)
         start, end = 0, size - 1
         rng = self.headers.get("Range")
         if rng:

@@ -44,6 +44,7 @@ const ICONS = {
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  film: '<rect x="2" y="2" width="20" height="20" rx="2.5"/><path d="M7 2v20M17 2v20M2 12h20M2 7h5M2 17h5M17 17h5M17 7h5"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
 };
 const svg = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
@@ -115,6 +116,7 @@ function setHeader() {
   $("btnOpen").hidden = !(mode === "done" && S.sorted);
   $("btnNew").hidden = mode !== "done";
   $("btnPeople").hidden = !(mode === "done" && !DEMO);
+  $("btnReels").hidden = !(mode === "done" && !DEMO);
   $("k-checked-s").textContent = items.length && mode !== "setup" ? size(items.reduce((s, r) => s + r.bytes, 0)) + " in total" : "photos & videos";
   document.body.dataset.mode = mode;
 }
@@ -304,7 +306,7 @@ function phaseEstimates(files, bytes, scan = true) {
     faces: 4 + files * 0.6,  // decoding full-size photos is the slow part (HEIC most of all)
   };
 }
-const NAMES = { scan: "Looking at every file", dupes: "Finding duplicates", label: "Claude is sorting your photos", apply: "Building your folders", faces: "Finding faces" };
+const NAMES = { scan: "Looking at every file", dupes: "Finding duplicates", label: "Claude is sorting your photos", apply: "Building your folders", faces: "Finding faces", reels: "Making reels" };
 function overallProgress() {
   const j = S.job || {}; if (!j.phases || !j.phases.length) return 0;
   const est = runEstimates(), total = j.phases.reduce((s, p) => s + est[p], 0) || 1;
@@ -684,6 +686,10 @@ async function waitForJob(onTick) {  // runs a single step on the server and wai
 
 async function runStep(step, extra, label, body) {
   try { await api("/api/run", { step, ...extra }); } catch (e) { return false; }
+  return watchJob(label, body);
+}
+
+async function watchJob(label, body) {  // a progress bar in the panel until the server's job ends
   const bar = el("i", { style: "width:0%" }), text = el("span", {}, label);
   body.replaceChildren(el("div", { class: "people-wait" }, el("b", {}, text), el("div", { class: "pbar" }, bar)));
   const ok = await waitForJob(j => {
@@ -764,7 +770,7 @@ async function openPeople() {
   body.replaceChildren(
     shown.length ? el("div", { class: "people-grid" }, shown.map(personCard))
       : el("p", { class: "mx-empty", style: "padding:22px" }, "No one appears in 3 or more photos yet."),
-    el("p", { class: "note people-note" }, `${fmt(data.photos_with_faces || 0)} photos have faces. ${fmt(data.ungrouped_faces || 0)} faces seen in fewer than 3 photos are left out. Give two groups the same name, or use "Same person as…", when one person was split in two.`),
+    el("p", { class: "note people-note" }, `${fmt(data.photos_with_faces || 0)} photos have faces. ${fmt(data.ungrouped_faces || 0)} faces seen in fewer than 3 photos are left out. Give two groups the same name, or use "Same person as…", when one person was split in two. Only named people get a folder: leave a name empty and no folder is made.`),
     hidden.length ? el("details", { class: "people-hidden" }, el("summary", {}, `Not someone I know (${hidden.length})`), el("div", { class: "people-grid" }, hidden.map(personCard))) : null);
   const named = shown.filter(p => p.name).length;
   count.textContent = named ? `${named} named` : "Name someone to get a folder for them";
@@ -772,6 +778,50 @@ async function openPeople() {
   foot.replaceChildren(
     el("button", { class: "mx-btn", onclick: async () => { foot.replaceChildren(); if (await runStep("faces", {}, "Checking new photos for faces", body)) openPeople(); } }, "Look again"),
     el("span", { class: "spacer" }), count, make);
+  paintIcons($("overlay"));
+}
+
+/* ---------- reels: short 9:16 videos made from the sorted library (scripts/reels.py) ---------- */
+async function openReels() {
+  const body = el("div", { class: "people-body" });
+  const foot = el("div", { class: "fb-foot reels-foot" });
+  overlay(el("div", { class: "fb-scrim", onclick: e => e.target === e.currentTarget && closeAll() },
+    el("div", { class: "fb-dialog wide", role: "dialog", "aria-label": "Reels" },
+      el("div", { class: "fb-head" }, el("h2", {}, "🎬 Reels"),
+        el("div", { class: "acts" }, el("button", { class: "mx-icon", onclick: closeAll, "aria-label": "Close" }, icon("x")))), body, foot)));
+  if (S.job && S.job.running && S.job.step === "reels") {  // still making them: show how far it got
+    if (await watchJob("Making reels", body) && $("overlay").contains(body)) openReels();
+    return;
+  }
+  const useClaude = el("input", { type: "checkbox", checked: !!S.claude_cli, disabled: !S.claude_cli });
+  const howMany = el("select", { class: "mx-select", "aria-label": "How many reels" }, [4, 8, 12, 16].map(n => el("option", { value: n, selected: n === 12 }, `Up to ${n} reels`)));
+  const make = el("button", { class: "mx-btn solid", disabled: !S.ffmpeg, onclick: async () => {
+    foot.replaceChildren();
+    if (await runStep("reels", { claude: useClaude.checked, max: +howMany.value }, "Making reels", body)) {
+      toast(`${S.reels.length} reels are ready, in the sorted folder under Reels.`);
+      if ($("overlay").contains(body)) openReels();
+    }
+  } }, icon("film"), S.reels && S.reels.length ? "Make them again" : "Make reels");
+  const options = [el("label", { class: "reel-opt" }, useClaude, " Claude picks shots and writes captions"), howMany, el("span", { class: "spacer" }), make];
+  if (!S.reels || !S.reels.length) {
+    body.replaceChildren(el("div", { class: "people-intro" },
+      el("h3", {}, "Turn your photos into vertical reels"),
+      el("p", {}, "Makes several short 9:16 videos for Instagram, TikTok or Shorts: Highlights, one for each person you named under People, one for each day of a trip, and one for each big folder."),
+      el("p", {}, "Photos get a slow zoom and are cropped around the faces in them; videos give a 3 second clip. Claude looks at the best candidates, picks 10 to 16 shots in a good order and writes a title and caption."),
+      el("p", { class: "meta" }, S.ffmpeg ? "Reels are silent on purpose: add a song in Instagram or TikTok, where the music is licensed. Your photos are only read, never changed."
+        : "Reels need ffmpeg. On Windows: winget install Gyan.FFmpeg. On a Mac: brew install ffmpeg. Then restart the photo sorter.")));
+    foot.replaceChildren(...options);
+    paintIcons($("overlay"));
+    return;
+  }
+  const v = Date.now();  // reels made again keep their names: skip the browser's cache
+  body.replaceChildren(el("div", { class: "reels-grid" }, S.reels.map(r => el("div", { class: "reel" },
+    el("video", { src: `/api/reel/${r.n}?v=${v}`, poster: `data/${r.cover}?v=${v}`, controls: true, preload: "none", playsinline: true }),
+    el("b", {}, r.title), el("small", { class: "meta" }, `${Math.round(r.seconds)}s · ${r.name}`),
+    r.caption ? el("p", { class: "caption" }, r.caption) : null,
+    r.caption ? el("button", { class: "mx-btn small ghost", onclick: () => navigator.clipboard.writeText(r.caption).then(() => toast("Caption copied")) }, "Copy caption") : null))),
+    el("p", { class: "note people-note" }, "Silent on purpose: add a song in Instagram or TikTok. The files are in the sorted folder under Reels."));
+  foot.replaceChildren(el("button", { class: "mx-btn", onclick: () => api("/api/open", { folder: "Reels" }) }, icon("folder"), `Open in ${fileApp()}`), ...options);
   paintIcons($("overlay"));
 }
 
@@ -853,6 +903,7 @@ $("go").onclick = sortWithClaude;
 $("btnNew").onclick = newSort;
 $("btnFolders").onclick = openFolders;
 $("btnPeople").onclick = openPeople;
+$("btnReels").onclick = openReels;
 $("btnOpen").onclick = () => api("/api/open", {}).catch(() => {});
 addEventListener("keydown", e => {
   if (e.target.matches("input, textarea, select") || $("overlay").children.length) return;

@@ -87,13 +87,26 @@ Tick **Also group photos by people** under **Advanced**, or press **People** aft
 - It runs only on your computer, with OpenCV's [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT) and [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0) models, about 40 MB, downloaded once into `models/` and checked against a fixed checksum. Claude never sees the faces.
 - Grouping errs on the strict side: on the public LFW face set it put no wrong person and no stranger into a group, and kept 98% of each person's photos together. Real camera rolls are harder (babies growing up, side views, sunglasses), so expect to merge a few groups by hand.
 - Only people in 3 or more photos are shown. Videos and duplicates are skipped.
+- Only named people get a folder. Leave a group's name empty and no folder is made for it.
 - On its own: `.venv/bin/python scripts/faces.py` (`--regroup` groups again without looking at the photos again).
+
+### Make reels (optional, needs ffmpeg)
+
+Press **Reels** after sorting. It makes several short vertical videos (1080x1920, 9:16) for Instagram, TikTok or Shorts, into `Reels/` inside the sorted folder:
+
+- **Highlights** from the whole library, one reel for each person you named under **People**, one for each day of a trip (when the photos span 2 to 14 days), and one for each big folder. Screenshots, documents and memes are left out. Pick up to 4, 8, 12 or 16 reels.
+- Claude looks at a contact sheet of the best candidates for each reel, picks 10 to 16 shots in a good order, and writes a title and a caption with hashtags (a **Copy caption** button sits under each reel). Untick the option and it picks the sharpest shots spread over time instead.
+- Photos get a slow zoom and are cropped around the faces in them; videos give a 3 second clip; shots cross-fade, and the title shows over the first one.
+- Reels are silent on purpose: add a song in Instagram or TikTok, where the music is licensed for you.
+- Making them again replaces the reels from last time. About a minute per reel on a laptop.
+- On its own: `.venv/bin/python scripts/reels.py` (`--no-claude`, `--max 6`).
 
 ## Privacy
 
 - The dashboard only listens on `127.0.0.1`, so nothing else on your network can reach it.
 - Previews, labels and the file list stay in `dashboard/data/` and `work/`, which are never committed.
 - Face grouping is off unless you turn it on. Face fingerprints are biometric data: they stay in `work/faces/` and `dashboard/data/` on your computer and are deleted when you sort a different folder.
+- Reels: Claude sees a contact sheet of small previews, like when sorting, and is told not to guess who anyone is.
 - With Claude, the small previews are read by Claude Code the same way as anything else you share with it. With Jev, a 280px preview of each file goes to TypeSafe's API. Originals never leave your computer.
 
 ## Running it by hand

@@ -218,3 +218,11 @@ input, textarea, select { font: 13px var(--font); }
 .people-hidden { padding: 0 22px 18px; color: var(--ink-3); }
 .people-hidden summary { cursor: pointer; padding: 6px 0; }
 .people-hidden .people-grid { padding: 10px 0; }
+.reels-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 210px)); justify-content: start; gap: 18px; padding: 18px 22px; }
+.reel { display: flex; flex-direction: column; gap: 4px; }
+.reel video { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 10px; background: #000; margin-bottom: 4px; }
+.reel .caption { margin: 2px 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.reel .mx-btn { align-self: flex-start; }
+.reels-foot { flex-wrap: wrap; align-items: center; row-gap: 10px; }
+.reels-foot .reel-opt { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; flex: none; color: var(--ink-2); font-size: 13px; }
+.reels-foot .reel-opt input { margin: 0; }

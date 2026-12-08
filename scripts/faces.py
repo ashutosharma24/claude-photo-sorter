@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")  # OpenCV 5 prints harmless backend warnings otherwise
 sys.path.insert(0, os.path.dirname(__file__))
-from common import DATA, ROOT, WORK, load, save
+from common import DATA, ROOT, WORK, load, save, source_of
 
 import numpy as np
 
@@ -98,7 +98,7 @@ def loaded(rows, workers):
     """Decode photos on several threads (decoding, not face finding, is the slow part), in order, a few ahead."""
     def one(r):
         try:
-            return r, load_bgr(r["path"]), None
+            return r, load_bgr(source_of(r) or r["path"]), None
         except Exception as e:
             return r, None, e
     with ThreadPoolExecutor(workers) as ex:

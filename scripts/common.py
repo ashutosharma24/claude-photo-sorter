@@ -17,6 +17,30 @@ CATEGORIES = os.path.join(ROOT, "categories.json")
 IMG = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 VID = {".mov", ".mp4", ".m4v", ".3gp", ".avi", ".mkv", ".webm"}
 
+_copies = {"key": None, "map": {}}
+
+
+def sorted_copy(original):
+    """Where the sorted copy of an original is, for when the original was deleted (read from sorted.csv)."""
+    dest = load(os.path.join(DATA, "source.json"), {}).get("sorted")
+    listing = dest and os.path.join(dest, "sorted.csv")
+    if not listing or not os.path.exists(listing):
+        return None
+    key = (listing, os.path.getmtime(listing))
+    if _copies["key"] != key:
+        import csv
+        with open(listing, encoding="utf-8-sig") as f:
+            rows = list(csv.reader(f))[1:]
+        _copies.update(key=key, map={r[2]: os.path.join(dest, r[0]) for r in rows
+                                     if not r[1].replace("\\", "/").startswith("People")})
+    p = _copies["map"].get(original)
+    return p if p and os.path.exists(p) else None
+
+
+def source_of(rec):
+    """The file to read for an inventory record: the original, or its sorted copy if the original is gone."""
+    return rec["path"] if os.path.exists(rec["path"]) else sorted_copy(rec["path"])
+
 
 def load(path, default=None):
     if not os.path.exists(path):
