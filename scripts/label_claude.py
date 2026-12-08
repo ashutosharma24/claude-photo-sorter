@@ -8,7 +8,7 @@ Contact sheets of 30 previews are grouped 3 per batch (about 90 files) and up to
 batches run at once. Each batch's answer is saved to work/labels/claude_NN.json,
 so the dashboard can show progress and fly those photos into their folders.
 """
-import glob, json, os, re, shutil, subprocess, sys, time
+import glob, json, os, re, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -43,11 +43,21 @@ def ids_in(batch):
     return [str(r["id"]) for r in inv[first:last]]
 
 
+SIGNED_OUT = re.compile(r"Failed to authenticate|Invalid API key|Please run /login|Not logged in|token has expired", re.I)
+signed_out = threading.Event()  # one login error stops every batch: retrying cannot fix it
+
+
+class SignedOut(Exception):
+    pass
+
+
 def run(n, batch):
     out = os.path.join(LABELS, f"claude_{n:02d}.json")
     want = ids_in(batch)
     if os.path.exists(out) and set(want) <= set(load(out, {})):
         return n, len(want), 0.0, "cached"
+    if signed_out.is_set():
+        raise SignedOut()
     prompt = (
         "You sort a camera roll into folders. These are the folders, as key (kind): what goes in it\n"
         f"{folders}\n\n"
@@ -82,6 +92,11 @@ def run(n, batch):
             save(out, labels)
             return n, len(labels), res.get("total_cost_usd", 0) or 0, f"{time.time() - t0:.0f}s" + (f", try {attempt + 1}" if attempt else "")
         why = " ".join(text.split())[:160] or (r.stderr or "").strip()[:160] or "empty answer"
+        if SIGNED_OUT.search(why):
+            signed_out.set()
+            raise SignedOut(why)
+        if signed_out.is_set():
+            raise SignedOut()
         with open(os.path.join(WORK, f"claude_failed_{n:02d}.txt"), "w", encoding="utf-8") as f:  # keep the raw answer for debugging
             f.write(r.stdout or r.stderr or "")
         print(f"  batch {n + 1}: try {attempt + 1} gave no usable labels ({why}), retrying", flush=True)
@@ -99,6 +114,12 @@ with ThreadPoolExecutor(WORKERS) as ex:
             cost += c
             print(f"PROGRESS {done} {len(batches)}", flush=True)
             print(f"  batch {done}/{len(batches)} done: {k} files ({how})", flush=True)
+        except SignedOut as e:
+            failed.append("signed out")
+            if str(e) and "signed out" not in failed[:-1]:  # explain once; the other batches stop quietly
+                print(f"  Claude Code is signed out ({e}).", flush=True)
+                print("  Sign in again: run `claude auth login` (or `claude`, then /login) in a terminal, "
+                      "then press Start sorting again. Finished batches are kept.", flush=True)
         except Exception as e:
             failed.append(str(e))
             print(f"  {e}", flush=True)
