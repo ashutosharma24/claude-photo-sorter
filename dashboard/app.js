@@ -561,7 +561,8 @@ function runCard() {
   const steps = (j.phases || []).map(p => {
     const idx = j.phases.indexOf(p), cur = j.phases.indexOf(j.phase);
     const state = j.phase === "done" || idx < cur ? "ok" : p === j.phase ? (failed ? "bad" : "now") : "";
-    return el("li", { class: state }, state === "ok" ? icon("check") : el("i", {}), { scan: "Scan", dupes: "Duplicates", label: "Label", apply: "Folders", faces: "Faces" }[p]);
+    const side = p === "faces" && j.faces_total && state === "" ? ` ${Math.round(j.faces_done / j.faces_total * 100)}%` : "";  // runs alongside the others
+    return el("li", { class: state }, state === "ok" ? icon("check") : el("i", {}), { scan: "Scan", dupes: "Duplicates", label: "Label", apply: "Folders", faces: "Faces" }[p] + side);
   });
   const pct = j.total ? Math.round(j.done / j.total * 100) : 0;
   return el("div", { class: "run" },

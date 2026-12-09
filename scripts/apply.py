@@ -9,7 +9,7 @@ Originals are never moved, renamed or deleted. Also writes sorted.csv and duplic
   --move   MOVE the originals into the folders instead of copying them (instant on the same
            drive, no extra space). The photos then leave the folder they were in.
 """
-import csv, glob, os, shutil, subprocess, sys
+import csv, errno, glob, os, shutil, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(__file__))
 from common import CATEGORIES, DATA, JEV_OUT, LABELS, WORK, categories, clean_path, folder_name, load, save
@@ -70,10 +70,30 @@ def copy(src, dst):
     shutil.copy2(src, dst)
 
 
+def move(src, dst):
+    """Move a file (over dst if it exists). False if another program keeps it open (Windows): then it is left where it is."""
+    for attempt in range(20):
+        try:
+            os.replace(src, dst)  # same drive: instant
+            return True
+        except PermissionError:  # open in another program, e.g. face finding reading it right now: wait a moment
+            time.sleep(0.5)
+        except OSError as e:
+            if e.errno != errno.EXDEV and getattr(e, "winerror", None) != 17:
+                raise
+            shutil.copy2(src, dst)  # another drive: copy the whole file, then remove the original
+            try:
+                os.remove(src)
+            except PermissionError:
+                pass  # still open somewhere: the original stays, the sorted copy is complete
+            return True
+    return False
+
+
 keep = {}  # (original, folder) -> its copy from last time: a file already in the right folder is left alone
 old_copy = {}  # original -> its file in the sorted folders from last time (not People): used when the original is gone
 now_at = {}  # original -> where it is in the sorted folders after this run (not People)
-written, copied, lost = set(), [0], [0]
+written, copied, lost, busy = set(), [0], [0], [0]
 
 
 def is_people(folder):
@@ -85,6 +105,13 @@ def place(r, folder, wc, src=None):
     Copies it, or with --move moves the original. People folders always get a copy."""
     was = keep.pop((r["path"], folder), None)
     if was and os.path.isfile(os.path.join(dest, was)):
+        if MOVE and not is_people(folder) and os.path.isfile(r["path"]):
+            # copied by an earlier sort: the original takes the copy's place, so it is really moved
+            # (and a copy cut short by a stopped run is replaced by the whole file)
+            if move(r["path"], os.path.join(dest, was)):
+                copied[0] += 1
+            else:
+                busy[0] += 1
         written.add(was)
         wc.writerow([was, folder, r["path"]])
         if not is_people(folder):
@@ -103,10 +130,8 @@ def place(r, folder, wc, src=None):
         target = os.path.join(out_dir, f"{b}__{r['id']}{e}")
     if not os.path.exists(target):
         ours = os.path.abspath(src).startswith(os.path.abspath(dest) + os.sep)  # our own copy from last time: move it along
-        if not is_people(folder) and (MOVE or (ours and src == old_copy.get(r["path"]))):
-            shutil.move(src, target)
-        else:
-            copy(src, target)
+        if not (not is_people(folder) and (MOVE or (ours and src == old_copy.get(r["path"]))) and move(src, target)):
+            copy(src, target)  # a copy, or a move that could not happen because the file is open
         copied[0] += 1
     if not is_people(folder):
         now_at[r["path"]] = target
@@ -166,16 +191,21 @@ if "--people-only" in sys.argv:  # rebuild just People/<name>; every other folde
 
 os.makedirs(dest, exist_ok=True)
 old = os.path.join(dest, "sorted.csv")
+part = old + ".part"  # written while sorting, becomes sorted.csv at the end: a stopped run never loses the list
 old_rows = []
-if os.path.exists(old):  # sorting again: what is already in the right folder stays, only changes are copied
-    with open(old, encoding="utf-8-sig") as f:
-        old_rows = list(csv.DictReader(f))
+for listing in (old, part):  # sorting again: what is already in the right folder stays, only changes are copied
+    if os.path.exists(listing):
+        with open(listing, encoding="utf-8-sig") as f:
+            old_rows += [row for row in csv.DictReader(f) if row.get("file")]
+if old_rows:
+    seen = set()
+    old_rows = [row for row in old_rows if not (row["file"] in seen or seen.add(row["file"]))]
     for row in old_rows:
         keep[(row["original_path"], row["folder"])] = row["file"]
         if not is_people(row["folder"]):
             old_copy[row["original_path"]] = os.path.join(dest, row["file"])
 old_files = [row["file"] for row in old_rows]
-with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") as fc, \
+with open(part, "w", newline="", encoding="utf-8") as fc, \
      open(os.path.join(dest, "duplicates.csv"), "w", newline="", encoding="utf-8") as fd:
     wc, wd = csv.writer(fc), csv.writer(fd)
     wc.writerow(["file", "folder", "original_path"])
@@ -190,6 +220,7 @@ with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") a
         place(r, folder, wc)
         if n % 25 == 0 or n == len(recs):
             print(f"PROGRESS {n} {len(recs)}", flush=True)
+            fc.flush()  # a stopped run still lists what it already put in place
         if n % 500 == 0:
             print(f"  {'moved' if MOVE else 'copied'} {n}/{len(recs)}", flush=True)
     # People/<name>: one more copy of each photo for every named person in it (scripts/faces.py)
@@ -198,6 +229,7 @@ with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") a
             if i in byid and i not in dupe_of:
                 place(byid[i], os.path.join("People", folder_name(p["name"])), wc)
 
+os.replace(part, old)
 removed = 0
 for row in old_rows:  # files from last time that belong nowhere now
     f = os.path.join(dest, row["file"])
@@ -213,6 +245,8 @@ for d, subdirs, files in os.walk(dest, topdown=False):
         os.rmdir(d)
 if old_files:
     print(f"Already sorted files stayed where they were: {len(written) - copied[0]} kept, {copied[0]} {'moved' if MOVE else 'copied'}, {removed} spares removed", flush=True)
+if busy[0]:
+    print(f"  ({busy[0]} files were open in another program and stayed where they were; sort again to move them)", flush=True)
 if lost[0]:
     print(f"  ({lost[0]} files were skipped: neither the original nor a sorted copy was found)", flush=True)
 

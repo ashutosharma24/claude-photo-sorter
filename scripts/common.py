@@ -26,11 +26,14 @@ def sorted_copy(original):
     listing = dest and os.path.join(dest, "sorted.csv")
     if not listing or not os.path.exists(listing):
         return None
-    key = (listing, os.path.getmtime(listing))
+    lists = [p for p in (listing, listing + ".part") if os.path.exists(p)]  # .part: a sort writing it right now
+    key = tuple((p, os.path.getmtime(p)) for p in lists)
     if _copies["key"] != key:
         import csv
-        with open(listing, encoding="utf-8-sig") as f:
-            rows = list(csv.reader(f))[1:]
+        rows = []
+        for p in lists:
+            with open(p, encoding="utf-8-sig") as f:
+                rows += [r for r in list(csv.reader(f))[1:] if len(r) >= 3]
         _copies.update(key=key, map={r[2]: os.path.join(dest, r[0]) for r in rows
                                      if not r[1].replace("\\", "/").startswith("People")})
     p = _copies["map"].get(original)

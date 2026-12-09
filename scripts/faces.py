@@ -97,10 +97,14 @@ def load_bgr(path):
 def loaded(rows, workers):
     """Decode photos on several threads (decoding, not face finding, is the slow part), in order, a few ahead."""
     def one(r):
-        try:
-            return r, load_bgr(source_of(r) or r["path"]), None
-        except Exception as e:
-            return r, None, e
+        for attempt in range(12):
+            try:
+                return r, load_bgr(source_of(r) or r["path"]), None
+            except Exception as e:
+                p = source_of(r)
+                if attempt == 11 or (p and os.path.isfile(p) and p == r["path"]):  # there and unreadable: a real error
+                    return r, None, e
+                time.sleep(3)  # moved into the sorted folders just now (Move, while faces run alongside): look again
     with ThreadPoolExecutor(workers) as ex:
         ahead = deque(ex.submit(one, r) for r in rows[:workers * 2])
         nxt = workers * 2

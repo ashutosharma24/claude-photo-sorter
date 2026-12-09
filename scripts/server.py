@@ -55,7 +55,8 @@ def state():
         "ffmpeg": bool(shutil.which("ffmpeg")),
         "overrides": len(load(OVERRIDES, {})),
         "job": {k: job[k] for k in ("step", "running", "code", "phase", "phases", "done", "total", "started", "phase_started", "timings")}
-               | {"log": job["log"][-40:], "now": time.time()},
+               | {"log": job["log"][-40:], "now": time.time(),
+                  "faces_done": job.get("faces_done", 0), "faces_total": job.get("faces_total", 0)},
         "platform": sys.platform,
     }
 
@@ -126,18 +127,23 @@ def categories_fingerprint():
     return hashlib.sha1(open(CATEGORIES, "rb").read()).hexdigest()[:12]
 
 
-def stream(cmd):
-    """Run one script, keep its output for the log, and read PROGRESS lines."""
+def stream(cmd, side=None):
+    """Run one script, keep its output for the log, and read PROGRESS lines.
+    side: a step running alongside the others; its progress goes to job[side + "_done"] until it is the current phase."""
     env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")  # file names with any letters, on Windows too
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                          errors="replace", cwd=ROOT, env=env)
     for line in p.stdout:
         line = line.rstrip()
         m = re.match(r"PROGRESS (\d+) (\d+)", line)
-        if m:
+        if m and side:
+            job[side + "_done"], job[side + "_total"] = int(m.group(1)), int(m.group(2))
+            if job.get("phase") == side:
+                job["done"], job["total"] = job[side + "_done"], job[side + "_total"]
+        elif m:
             job["done"], job["total"] = int(m.group(1)), int(m.group(2))
         else:
-            job["log"].append(line)
+            job["log"].append(f"  [{side}] {line.strip()}" if side else line)
     return p.wait()
 
 
@@ -174,8 +180,12 @@ def sort_all(args):
     faces = bool(args.get("faces"))
     phases = (["scan"] if need_scan else []) + ["dupes", "label", "apply"] + (["faces"] if faces else [])
 
+    side = {}
+
     def body():
         def fail(code):
+            if side.get("faces"):  # never leave face finding running unseen
+                side["faces"].join()
             job.update(running=False, code=code)
         if need_scan:
             clear_library()
@@ -186,6 +196,13 @@ def sort_all(args):
             job["log"].append("Duplicates: already found for this scan, skipped.")  # Try again only redoes what is left
         elif run_phase("dupes", [os.path.join(SCRIPTS, "dupes.py")]):
             return fail(1)
+        if faces:  # faces only needs the scan and duplicates: find them while Claude labels and the folders are built
+            job.update(faces_done=0, faces_total=0)
+
+            def find():
+                side["code"] = stream([PY, "-u", os.path.join(SCRIPTS, "faces.py")], side="faces")
+            side["faces"] = threading.Thread(target=find, daemon=True)
+            side["faces"].start()
         marker = os.path.join(LABELS, ".categories")
         if load(marker) != categories_fingerprint():  # folders changed since the last labels
             shutil.rmtree(LABELS, ignore_errors=True)
@@ -201,8 +218,11 @@ def sort_all(args):
             job["log"].append(f"A few files could not be labelled; they go to the catch-all folders.")
         if run_phase("apply", [os.path.join(SCRIPTS, "apply.py"), dest] + (["--move"] if args.get("move") else [])):
             return fail(1)
-        if faces and run_phase("faces", [os.path.join(SCRIPTS, "faces.py")]):
-            return fail(1)
+        if faces:
+            job.update(phase="faces", done=job.get("faces_done", 0), total=job.get("faces_total", 0), phase_started=time.time())
+            side["faces"].join()
+            if side.get("code"):
+                return fail(1)
         job.update(running=False, code=0, phase="done")
     start_job("sort", phases, body)
 
