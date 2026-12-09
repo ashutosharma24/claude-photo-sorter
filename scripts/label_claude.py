@@ -26,21 +26,37 @@ if not claude:
 sheet_dir = os.path.join(WORK, "sheets")
 if not glob.glob(os.path.join(sheet_dir, "sheet_*.jpg")):
     subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "sheets.py")], check=True)
-sheets = sorted(glob.glob(os.path.join(sheet_dir, "sheet_*.jpg")))
+def sheet_no(path):
+    return int(re.search(r"sheet_(\d+)", path).group(1))
+
+
+# by number: sorted as text, sheet_100 would come right after sheet_10
+sheets = sorted(glob.glob(os.path.join(sheet_dir, "sheet_*.jpg")), key=sheet_no)
 inv = load(os.path.join(DATA, "inventory.json"))
 cats = categories()
 os.makedirs(LABELS, exist_ok=True)
 
 folders = "\n".join(f"- {c['key']} ({c['kind']}): {c['rule']}" for c in cats)
-batches = [sheets[i:i + SHEETS_PER_BATCH] for i in range(0, len(sheets), SHEETS_PER_BATCH)]
-if "--only" in sys.argv:
-    batches = batches[:int(sys.argv[sys.argv.index("--only") + 1])]
 
 
 def ids_in(batch):
-    first = int(re.search(r"sheet_(\d+)", batch[0]).group(1)) * 30
-    last = (int(re.search(r"sheet_(\d+)", batch[-1]).group(1)) + 1) * 30
-    return [str(r["id"]) for r in inv[first:last]]
+    return [str(r["id"]) for s in batch for r in inv[sheet_no(s) * 30:(sheet_no(s) + 1) * 30]]
+
+
+def labelled_now():
+    """Every id with a label already, from any earlier run: those files are never asked again."""
+    have = set()
+    for f in glob.glob(os.path.join(LABELS, "*.json")):
+        have |= set(load(f, {}))
+    return have
+
+
+already = labelled_now()
+# only sheets that still have files without a label: running again (Try again) never redoes finished work
+todo = [s for s in sheets if not set(ids_in([s])) <= already]
+batches = [todo[i:i + SHEETS_PER_BATCH] for i in range(0, len(todo), SHEETS_PER_BATCH)]
+if "--only" in sys.argv:
+    batches = batches[:int(sys.argv[sys.argv.index("--only") + 1])]
 
 
 SIGNED_OUT = re.compile(r"Failed to authenticate|Invalid API key|Please run /login|Not logged in|token has expired", re.I)
@@ -52,10 +68,11 @@ class SignedOut(Exception):
 
 
 def run(n, batch):
-    out = os.path.join(LABELS, f"claude_{n:02d}.json")
+    out = os.path.join(LABELS, f"claude_s{sheet_no(batch[0]):03d}.json")  # named by sheet, never clashes with older files
     want = ids_in(batch)
-    if os.path.exists(out) and set(want) <= set(load(out, {})):
+    if set(want) <= already:
         return n, len(want), 0.0, "cached"
+    got = load(out, {})  # keep whatever an earlier run saved here, even for other sheets
     if signed_out.is_set():
         raise SignedOut()
     prompt = (
@@ -88,8 +105,12 @@ def run(n, batch):
             labels = {str(k): v for k, v in json.loads(m.group(0)).items() if str(k) in want} if m else {}
         except ValueError:
             labels = {}
-        if len(labels) >= 0.9 * len(want):
-            save(out, labels)
+        if labels:  # keep every good answer, even a partial one: the next run only asks for the rest
+            got.update(labels)
+            save(out, got)
+        done_here = sum(1 for k in want if k in got or k in already)
+        if done_here >= 0.9 * len(want):
+            labels = [k for k in want if k in got]
             return n, len(labels), res.get("total_cost_usd", 0) or 0, f"{time.time() - t0:.0f}s" + (f", try {attempt + 1}" if attempt else "")
         why = " ".join(text.split())[:160] or (r.stderr or "").strip()[:160] or "empty answer"
         if SIGNED_OUT.search(why):
@@ -103,7 +124,9 @@ def run(n, batch):
     raise RuntimeError(f"batch {n + 1} failed after 4 tries: {why}")
 
 
-print(f"Claude is labelling {len(inv)} files in {len(batches)} batches ({WORKERS} at a time, model {MODEL})...", flush=True)
+if already:
+    print(f"{len(already & {str(r['id']) for r in inv})} files already have labels from an earlier run and are skipped.", flush=True)
+print(f"Claude is labelling {sum(len(ids_in(b)) for b in batches)} files in {len(batches)} batches ({WORKERS} at a time, model {MODEL})...", flush=True)
 t0, done, cost, failed = time.time(), 0, 0.0, []
 with ThreadPoolExecutor(WORKERS) as ex:
     futs = [ex.submit(run, n, b) for n, b in enumerate(batches)]

@@ -70,8 +70,17 @@ def copy(src, dst):
     shutil.copy2(src, dst)
 
 
+keep = {}  # (original, folder) -> its copy from last time: a file already in the right folder is left alone
+written, copied = set(), [0]
+
+
 def place(r, folder, wc, src=None):
     """Copy one file (from src, else its original) into dest/folder (a new name if one is taken) and list it in sorted.csv."""
+    was = keep.pop((r["path"], folder), None)
+    if was and os.path.isfile(os.path.join(dest, was)):
+        written.add(was)
+        wc.writerow([was, folder, r["path"]])
+        return
     out_dir = os.path.join(dest, folder)
     os.makedirs(out_dir, exist_ok=True)
     target = os.path.join(out_dir, r["name"])
@@ -80,6 +89,8 @@ def place(r, folder, wc, src=None):
         target = os.path.join(out_dir, f"{b}__{r['id']}{e}")
     if not os.path.exists(target):
         copy(src or r["path"], target)
+        copied[0] += 1
+    written.add(os.path.relpath(target, dest))
     wc.writerow([os.path.relpath(target, dest), folder, r["path"]])
 
 
@@ -139,15 +150,12 @@ if "--people-only" in sys.argv:  # rebuild just People/<name>; every other folde
 
 os.makedirs(dest, exist_ok=True)
 old = os.path.join(dest, "sorted.csv")
-if os.path.exists(old):  # rebuilding: remove only the copies this tool made last time
+old_files = []
+if os.path.exists(old):  # sorting again: what is already in the right folder stays, only changes are copied
     with open(old, encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
-            p = os.path.join(dest, row["file"])
-            if os.path.isfile(p):
-                os.remove(p)
-    for d, subdirs, files in os.walk(dest, topdown=False):
-        if d != dest and not os.listdir(d):
-            os.rmdir(d)
+            keep[(row["original_path"], row["folder"])] = row["file"]
+            old_files.append(row["file"])
 with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") as fc, \
      open(os.path.join(dest, "duplicates.csv"), "w", newline="", encoding="utf-8") as fd:
     wc, wd = csv.writer(fc), csv.writer(fd)
@@ -170,6 +178,17 @@ with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") a
         for i in p["files"]:
             if i in byid and i not in dupe_of:
                 place(byid[i], os.path.join("People", folder_name(p["name"])), wc)
+
+removed = 0
+for f in set(old_files) - written:  # copies this tool made last time that now belong in another folder
+    if os.path.isfile(os.path.join(dest, f)):
+        os.remove(os.path.join(dest, f))
+        removed += 1
+for d, subdirs, files in os.walk(dest, topdown=False):
+    if d != dest and not os.listdir(d):
+        os.rmdir(d)
+if old_files:
+    print(f"Already sorted files stayed where they were: {len(written) - copied[0]} kept, {copied[0]} copied, {removed} moved out", flush=True)
 
 counts = {}
 for r in recs:

@@ -181,7 +181,10 @@ def sort_all(args):
             clear_library()
             if run_phase("scan", [os.path.join(SCRIPTS, "scan.py"), source] + (["--limit", str(limit)] if limit else [])):
                 return fail(1)
-        if run_phase("dupes", [os.path.join(SCRIPTS, "dupes.py")]):
+        inv_f, dup_f = os.path.join(DATA, "inventory.json"), os.path.join(DATA, "dupes.json")
+        if os.path.exists(dup_f) and os.path.getmtime(dup_f) >= os.path.getmtime(inv_f):
+            job["log"].append("Duplicates: already found for this scan, skipped.")  # Try again only redoes what is left
+        elif run_phase("dupes", [os.path.join(SCRIPTS, "dupes.py")]):
             return fail(1)
         marker = os.path.join(LABELS, ".categories")
         if load(marker) != categories_fingerprint():  # folders changed since the last labels

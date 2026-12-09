@@ -63,6 +63,6 @@ The open dashboard refreshes itself when these run.
 
 - Port 8765 busy: `PORT=8766 ./start.sh` (Windows: `$env:PORT=8766; .\start.ps1`).
 - "claude command not found" during sorting: Claude Code isn't on PATH for the server. Restart with `./start.sh` from a terminal where `claude` works, or pick Jev under Advanced.
-- A batch failed: press Start sorting again. Finished batches are kept.
+- A batch failed: press Start sorting again (Try again). Only files without a label go to Claude again, and files already in the right folder stay where they are; only changes are copied.
 - HEIC photos fail to open: `.venv/bin/pip install -U pillow-heif`.
 - Jev 401: the key in `.env` is wrong. Jev 400 "Invalid image dimensions": leave `JEV_MODEL` unset.
