@@ -92,14 +92,14 @@ Tick **Also group photos by people** under **Advanced**, or press **People** aft
 
 ### Make reels (optional, needs ffmpeg)
 
-Press **Reels** after sorting. It makes several short vertical videos (1080x1920, 9:16) for Instagram, TikTok or Shorts, into `Reels/` inside the sorted folder:
+Press **Reels** after sorting, then **Choose reels**. It lists the reels your photos can make, and you tick the ones you want. Nothing is made until you press **Make**. They are short vertical videos (1080x1920, 9:16) for Instagram, TikTok or Shorts, saved into `Reels/` inside the sorted folder:
 
-- **Highlights** from the whole library, one reel for each person you named under **People**, one for each day of a trip (when the photos span 2 to 14 days), and one for each big folder. Screenshots, documents and memes are left out. Pick up to 4, 8, 12 or 16 reels.
-- Claude looks at a contact sheet of the best candidates for each reel, picks 10 to 16 shots in a good order, and writes a title and a caption with hashtags (a **Copy caption** button sits under each reel). Untick the option and it picks the sharpest shots spread over time instead.
+- The choices: **Highlights** from the whole library, each person you named under **People**, each day of a trip (busy days, split into separate trips where there's a gap), and each big folder. Screenshots, documents and memes are left out.
+- Claude looks at a contact sheet of the best candidates for each reel, picks 10 to 16 shots in a good order, and writes a title and a caption with hashtags (a **Copy caption** button sits under each reel). You can add a note such as "calm and cinematic, no selfies", and Claude follows it. Untick the Claude option and it picks the sharpest shots spread over time instead.
 - Photos get a slow zoom and are cropped around the faces in them; videos give a 3 second clip; shots cross-fade, and the title shows over the first one.
 - Reels are silent on purpose: add a song in Instagram or TikTok, where the music is licensed for you.
-- Making them again replaces the reels from last time. About a minute per reel on a laptop.
-- On its own: `.venv/bin/python scripts/reels.py` (`--no-claude`, `--max 6`).
+- Reels you already have are kept. Making the same reel again replaces it, and **Delete** removes one. About a minute per reel on a laptop.
+- On its own: `.venv/bin/python scripts/reels.py --plan` lists the choices, then `scripts/reels.py --only highlights,day:2021-07-24 --note "..."` makes them (`--no-claude` to skip Claude).
 
 ## Privacy
 

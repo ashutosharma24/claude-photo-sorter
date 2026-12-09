@@ -789,39 +789,83 @@ async function openReels() {
     el("div", { class: "fb-dialog wide", role: "dialog", "aria-label": "Reels" },
       el("div", { class: "fb-head" }, el("h2", {}, "🎬 Reels"),
         el("div", { class: "acts" }, el("button", { class: "mx-icon", onclick: closeAll, "aria-label": "Close" }, icon("x")))), body, foot)));
+  const still = () => $("overlay").contains(body);  // the panel was not closed meanwhile
   if (S.job && S.job.running && S.job.step === "reels") {  // still making them: show how far it got
-    if (await watchJob("Making reels", body) && $("overlay").contains(body)) openReels();
+    foot.replaceChildren();
+    if (await watchJob("Making reels", body) && still()) openReels();
     return;
   }
-  const useClaude = el("input", { type: "checkbox", checked: !!S.claude_cli, disabled: !S.claude_cli });
-  const howMany = el("select", { class: "mx-select", "aria-label": "How many reels" }, [4, 8, 12, 16].map(n => el("option", { value: n, selected: n === 12 }, `Up to ${n} reels`)));
-  const make = el("button", { class: "mx-btn solid", disabled: !S.ffmpeg, onclick: async () => {
-    foot.replaceChildren();
-    if (await runStep("reels", { claude: useClaude.checked, max: +howMany.value }, "Making reels", body)) {
-      toast(`${S.reels.length} reels are ready, in the sorted folder under Reels.`);
-      if ($("overlay").contains(body)) openReels();
-    }
-  } }, icon("film"), S.reels && S.reels.length ? "Make them again" : "Make reels");
-  const options = [el("label", { class: "reel-opt" }, useClaude, " Claude picks shots and writes captions"), howMany, el("span", { class: "spacer" }), make];
-  if (!S.reels || !S.reels.length) {
+  const reels = S.reels || [];
+  const choose = el("button", { class: "mx-btn solid", disabled: !S.ffmpeg, onclick: () => chooseReels(body, foot) }, icon("film"), reels.length ? "Make more reels" : "Choose reels");
+  if (!reels.length) {
     body.replaceChildren(el("div", { class: "people-intro" },
       el("h3", {}, "Turn your photos into vertical reels"),
-      el("p", {}, "Makes several short 9:16 videos for Instagram, TikTok or Shorts: Highlights, one for each person you named under People, one for each day of a trip, and one for each big folder."),
-      el("p", {}, "Photos get a slow zoom and are cropped around the faces in them; videos give a 3 second clip. Claude looks at the best candidates, picks 10 to 16 shots in a good order and writes a title and caption."),
-      el("p", { class: "meta" }, S.ffmpeg ? "Reels are silent on purpose: add a song in Instagram or TikTok, where the music is licensed. Your photos are only read, never changed."
+      el("p", {}, "Short 9:16 videos for Instagram, TikTok or Shorts. You choose which ones: Highlights, a person you named under People, a day of a trip, or one of your folders."),
+      el("p", {}, "Photos get a slow zoom and are cropped around the faces in them; videos give a 3 second clip. Claude picks 10 to 16 shots in a good order and writes a title and caption, following any note you give it."),
+      el("p", { class: "meta" }, S.ffmpeg ? "Nothing is made until you pick and press Make. Reels are silent on purpose: add a song in Instagram or TikTok, where the music is licensed."
         : "Reels need ffmpeg. On Windows: winget install Gyan.FFmpeg. On a Mac: brew install ffmpeg. Then restart the photo sorter.")));
-    foot.replaceChildren(...options);
+    foot.replaceChildren(el("span", { class: "spacer" }), choose);
     paintIcons($("overlay"));
     return;
   }
-  const v = Date.now();  // reels made again keep their names: skip the browser's cache
-  body.replaceChildren(el("div", { class: "reels-grid" }, S.reels.map(r => el("div", { class: "reel" },
+  const v = Date.now();  // a reel made again keeps its number: skip the browser's cache
+  body.replaceChildren(el("div", { class: "reels-grid" }, reels.map(r => el("div", { class: "reel" },
     el("video", { src: `/api/reel/${r.n}?v=${v}`, poster: `data/${r.cover}?v=${v}`, controls: true, preload: "none", playsinline: true }),
     el("b", {}, r.title), el("small", { class: "meta" }, `${Math.round(r.seconds)}s · ${r.name}`),
     r.caption ? el("p", { class: "caption" }, r.caption) : null,
-    r.caption ? el("button", { class: "mx-btn small ghost", onclick: () => navigator.clipboard.writeText(r.caption).then(() => toast("Caption copied")) }, "Copy caption") : null))),
+    el("div", { class: "reel-acts" },
+      r.caption ? el("button", { class: "mx-btn small ghost", onclick: () => navigator.clipboard.writeText(r.caption).then(() => toast("Caption copied")) }, "Copy caption") : null,
+      el("button", { class: "mx-btn small ghost", onclick: async () => {
+        if (!confirm(`Delete the reel "${r.title}"? The video file in the Reels folder is deleted too. Your photos are not touched.`)) return;
+        try { await api("/api/reels", { delete: r.n }); } catch (e) { return; }
+        S = await api("/api/state"); toast("Reel deleted"); openReels();
+      } }, "Delete"))))),
     el("p", { class: "note people-note" }, "Silent on purpose: add a song in Instagram or TikTok. The files are in the sorted folder under Reels."));
-  foot.replaceChildren(el("button", { class: "mx-btn", onclick: () => api("/api/open", { folder: "Reels" }) }, icon("folder"), `Open in ${fileApp()}`), ...options);
+  foot.replaceChildren(el("button", { class: "mx-btn", onclick: () => api("/api/open", { folder: "Reels" }) }, icon("folder"), `Open in ${fileApp()}`),
+    el("span", { class: "spacer" }), choose);
+  paintIcons($("overlay"));
+}
+
+async function chooseReels(body, foot) {  // list what could be made; nothing starts until the person picks and presses Make
+  foot.replaceChildren();
+  if (!await runStep("reelplan", {}, "Looking at what reels your photos can make", body)) return;
+  const plan = await getJSON("reel_plan.json") || [];
+  const made = new Set((S.reels || []).map(r => r.key));
+  const picked = new Set();
+  const make = el("button", { class: "mx-btn solid", disabled: true }, icon("film"), "Make reels");
+  const refresh = () => {
+    make.disabled = !picked.size;
+    make.lastChild.textContent = picked.size ? `Make ${picked.size} reel${picked.size > 1 ? "s" : ""}` : "Pick at least one";
+  };
+  const groups = [["Highlights and people", p => p.kind === "highlights" || p.kind === "person"],
+                  ["Days", p => p.kind === "day"], ["Folders", p => p.kind === "folder"]];
+  const row = p => {
+    const box = el("input", { type: "checkbox", onchange: e => { e.target.checked ? picked.add(p.key) : picked.delete(p.key); refresh(); } });
+    return el("label", { class: "plan-row" }, box,
+      el("span", { class: "t" }, p.emoji ? `${p.emoji} ${p.title}` : p.title),
+      el("span", { class: "meta" }, [p.date, `${fmt(p.count)} files`].filter(Boolean).join(" · ")),
+      made.has(p.key) ? el("span", { class: "made", title: "Making it again replaces the one you have" }, "made") : null);
+  };
+  const note = el("textarea", { class: "field", rows: 2, maxlength: 400, placeholder: "Optional note for Claude, e.g. \"calm and cinematic, more landscapes, no selfies\"" });
+  const useClaude = el("input", { type: "checkbox", checked: !!S.claude_cli, disabled: !S.claude_cli, onchange: e => { note.disabled = !e.target.checked; } });
+  note.disabled = !useClaude.checked;
+  body.replaceChildren(el("div", { class: "plan" },
+    el("p", { class: "plan-lead" }, "Pick the reels you want. Nothing is made until you press Make."),
+    plan.length ? groups.map(([name, test]) => {
+      const items = plan.filter(test);
+      return items.length ? el("div", { class: "plan-group" }, el("h4", {}, name), items.map(row)) : null;
+    }) : el("p", { class: "mx-empty" }, "Not enough photos for a reel yet: each needs at least 10."),
+    el("label", { class: "plan-note" }, el("b", {}, "What should these reels feel like?"), note)));
+  make.onclick = async () => {
+    foot.replaceChildren();
+    if (await runStep("reels", { keys: [...picked], note: useClaude.checked ? note.value : "", claude: useClaude.checked }, "Making reels", body)) {
+      toast(`Made ${picked.size} reel${picked.size > 1 ? "s" : ""}, in the sorted folder under Reels.`);
+      if ($("overlay").contains(body)) openReels();
+    }
+  };
+  refresh();
+  foot.replaceChildren(el("button", { class: "mx-btn", onclick: openReels }, icon("left"), "Back"),
+    el("label", { class: "reel-opt" }, useClaude, " Claude picks shots and writes captions"), el("span", { class: "spacer" }), make);
   paintIcons($("overlay"));
 }
 

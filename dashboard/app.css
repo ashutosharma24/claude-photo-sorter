@@ -226,3 +226,18 @@ input, textarea, select { font: 13px var(--font); }
 .reels-foot { flex-wrap: wrap; align-items: center; row-gap: 10px; }
 .reels-foot .reel-opt { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; flex: none; color: var(--ink-2); font-size: 13px; }
 .reels-foot .reel-opt input { margin: 0; }
+.reel-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.plan { padding: 16px 22px 20px; display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
+.plan-lead { margin: 0; color: var(--ink-2); }
+.plan-group h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+.plan-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; }
+.plan-group h4 { grid-column: 1 / -1; }
+.plan-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--hair); border-radius: 8px; cursor: pointer; }
+.plan-row:has(input:checked) { border-color: var(--ink-3); background: rgba(255,255,255,.04); }
+.plan-row input { margin: 0; }
+.plan-row .t { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-row .meta { margin: 0 0 0 auto; white-space: nowrap; }
+.plan-row .made { font-size: 11px; padding: 1px 6px; border-radius: 99px; background: var(--green); color: #fff; }
+.plan-note { display: flex; flex-direction: column; gap: 6px; color: var(--ink-2); }
+.plan-note textarea { width: 100%; height: auto; padding: 8px 12px; resize: vertical; min-height: 54px; }
+.plan-note textarea:disabled { opacity: .5; }

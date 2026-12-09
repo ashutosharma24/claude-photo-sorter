@@ -51,7 +51,7 @@ def state():
         "jev_key": has_jev_key(),
         "claude_cli": bool(find_claude()),
         "people": people_summary(),
-        "reels": [{k: r[k] for k in ("n", "name", "title", "caption", "kind", "seconds", "cover")} for r in load(REELS, [])],
+        "reels": [{k: r.get(k) for k in ("n", "key", "name", "title", "caption", "kind", "seconds", "cover")} for r in load(REELS, [])],
         "ffmpeg": bool(shutil.which("ffmpeg")),
         "overrides": len(load(OVERRIDES, {})),
         "job": {k: job[k] for k in ("step", "running", "code", "phase", "phases", "done", "total", "started", "phase_started", "timings")}
@@ -116,7 +116,7 @@ def clear_library():
             os.remove(f)
     for d in (LABELS, os.path.join(WORK, "sheets"), os.path.join(WORK, "faces"), os.path.join(DATA, "faces")):
         shutil.rmtree(d, ignore_errors=True)
-    for f in (PEOPLE, REELS):
+    for f in (PEOPLE, REELS, os.path.join(DATA, "reel_plan.json")):
         if os.path.exists(f):
             os.remove(f)
     shutil.rmtree(os.path.join(DATA, "reels"), ignore_errors=True)
@@ -210,7 +210,10 @@ def run_single(step, args):
         "dupes": ["dupes.py"], "estimate": ["label_jev.py", "--estimate"], "jev": ["label_jev.py"],
         "claude": ["label_claude.py"], "apply": ["apply.py", args.get("dest", "")],
         "faces": ["faces.py"], "regroup": ["faces.py", "--regroup"], "people": ["apply.py", args.get("dest", ""), "--people-only"],
-        "reels": ["reels.py"] + ([] if args.get("claude", True) else ["--no-claude"]) + ["--max", str(int(args.get("max") or 12))],
+        "reelplan": ["reels.py", "--plan"],
+        "reels": ["reels.py", "--only", ",".join(str(k) for k in args.get("keys") or [])]
+                 + (["--note", str(args["note"])[:400]] if str(args.get("note") or "").strip() else [])
+                 + ([] if args.get("claude", True) else ["--no-claude"]),
     }
     if step not in cmds:
         raise ValueError("unknown step")
@@ -428,6 +431,18 @@ class H(SimpleHTTPRequestHandler):
                     raise ValueError("Keep at least one photo folder and one video folder.")
                 save(CATEGORIES, cats)
                 save(os.path.join(DATA, "categories.json"), cats)
+            elif p == "/api/reels":  # delete one reel this tool made
+                reels = load(REELS, [])
+                gone = next((r for r in reels if r["n"] == int(body["delete"])), None)
+                src = load(os.path.join(DATA, "source.json"), {})
+                if gone:
+                    reels_dir = os.path.join(src.get("sorted") or "-", "Reels")
+                    if os.path.dirname(gone["file"]) == reels_dir and os.path.exists(gone["file"]):
+                        os.remove(gone["file"])
+                    cover = os.path.join(DATA, gone.get("cover", "-"))
+                    if os.path.exists(cover):
+                        os.remove(cover)
+                    save(REELS, [r for r in reels if r is not gone])
             elif p == "/api/people":
                 edit_people(body)
             elif p == "/api/move":

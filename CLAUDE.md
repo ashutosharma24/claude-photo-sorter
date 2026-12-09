@@ -50,7 +50,7 @@ Photos fly into their folders as labels come in. After sorting: **Sort with Clau
 | Labels (Claude) | `.venv/bin/python scripts/label_claude.py` |
 | Labels (Jev, paid) | `.venv/bin/python scripts/label_jev.py --estimate`, then without `--estimate` |
 | Build folders | `.venv/bin/python scripts/apply.py "<output folder>"` |
-| Reels (optional) | `.venv/bin/python scripts/reels.py [--no-claude] [--max 6]` (needs ffmpeg; writes `Reels/` in the sorted folder) |
+| Reels (optional) | `.venv/bin/python scripts/reels.py --plan`, show them the choices and ask which, then `scripts/reels.py --only <keys> [--note "..."]` (needs ffmpeg; writes `Reels/` in the sorted folder). Never make reels they didn't pick. |
 | People (optional) | `.venv/bin/python scripts/faces.py`, then the person names them under **People** in the dashboard and builds folders again |
 
 The open dashboard refreshes itself when these run.
