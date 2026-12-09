@@ -241,3 +241,6 @@ input, textarea, select { font: 13px var(--font); }
 .plan-note { display: flex; flex-direction: column; gap: 6px; color: var(--ink-2); }
 .plan-note textarea { width: 100%; height: auto; padding: 8px 12px; resize: vertical; min-height: 54px; }
 .plan-note textarea:disabled { opacity: .5; }
+
+/* only folders that got photos are shown once sorting is done */
+body.is-done .card.empty { display: none; }

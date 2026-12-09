@@ -124,7 +124,7 @@ function setHeader() {
 /* ---------- folder cards ---------- */
 function card(c) {
   const wide = c.key === "_dupes";
-  const e = el("button", { class: "card" + (wide ? " wide review" : ""), onclick: () => mode === "setup" ? null : openFolder(c) },
+  const e = el("button", { class: "card empty" + (wide ? " wide review" : ""), onclick: () => mode === "setup" ? null : openFolder(c) },
     el("div", { class: "ch" }, el("span", {}, c.emoji || "📁"), el("span", { class: "name" }, c.label), el("span", { class: "mx-count" }, "0")),
     el("div", { class: "grid" }, Array.from({ length: wide ? 24 : 12 }, () => el("div", { class: "slot" }))));
   Object.assign(c, { el: e, badge: e.querySelector(".mx-count"), slots: [...e.querySelectorAll(".slot")], queued: 0, landed: [] });
@@ -202,6 +202,7 @@ function release(it) {
 }
 function land(it, c, live) {
   c.landed.push(it);
+  c.el.classList.remove("empty");  // empty folders are hidden once sorting is done
   if (live) {
     const recent = c.landed.slice(-c.slots.length).reverse();
     c.slots.forEach((s, i) => { const w = recent[i]; if (w && s.dataset.id !== String(w.id)) { s.dataset.id = w.id; s.replaceChildren(miniImg(w)); } });
@@ -225,7 +226,7 @@ function fillStatic() {  // results without animation
 }
 function showDone(celebrateNow) {
   document.body.classList.add("is-done");
-  $("bigF").textContent = `${cats.length} folders`;
+  $("bigF").textContent = `${cats.filter(c => c.landed && c.landed.length).length} folders`;
   $("chipD").textContent = `🗂️ ${fmt(stats.dupes)} duplicates`;
   $("chipS").textContent = `💾 ${size(stats.saved)} freed`;
   if (celebrateNow) { countUp($("bigN"), items.length, 900); confetti(); } else $("bigN").textContent = fmt(items.length);

@@ -195,9 +195,11 @@ for r in recs:
     if r["id"] not in dupe_of:
         counts[labels[str(r["id"])]] = counts.get(labels[str(r["id"])], 0) + 1
 print(f"Sorted into {dest}")
-for k, c in cats.items():
-    print(f"  {c['label']:24} {counts.get(k, 0)}")
-print(f"  {'_Review/duplicates':24} {len(dupe_of)}")
+for k, c in cats.items():  # folders nothing went into are not made, so not listed either
+    if counts.get(k):
+        print(f"  {c['label']:24} {counts[k]}")
+if dupe_of:
+    print(f"  {'_Review/duplicates':24} {len(dupe_of)}")
 for p in people:
     print(f"  {'People/' + folder_name(p['name']):24} {sum(1 for i in p['files'] if i in byid and i not in dupe_of)}")
 if missing or fixed:
