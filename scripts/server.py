@@ -199,7 +199,7 @@ def sort_all(args):
             if not total or len(live_labels()) < 0.95 * total:
                 return fail(1)
             job["log"].append(f"A few files could not be labelled; they go to the catch-all folders.")
-        if run_phase("apply", [os.path.join(SCRIPTS, "apply.py"), dest]):
+        if run_phase("apply", [os.path.join(SCRIPTS, "apply.py"), dest] + (["--move"] if args.get("move") else [])):
             return fail(1)
         if faces and run_phase("faces", [os.path.join(SCRIPTS, "faces.py")]):
             return fail(1)
@@ -211,7 +211,7 @@ def run_single(step, args):
     cmds = {
         "scan": ["scan.py", args.get("source", "")] + (["--limit", str(args["limit"])] if args.get("limit") else []),
         "dupes": ["dupes.py"], "estimate": ["label_jev.py", "--estimate"], "jev": ["label_jev.py"],
-        "claude": ["label_claude.py"], "apply": ["apply.py", args.get("dest", "")],
+        "claude": ["label_claude.py"], "apply": ["apply.py", args.get("dest", "")] + (["--move"] if args.get("move") else []),
         "faces": ["faces.py"], "regroup": ["faces.py", "--regroup"], "people": ["apply.py", args.get("dest", ""), "--people-only"],
         "reelplan": ["reels.py", "--plan"],
         "reels": ["reels.py", "--only", ",".join(str(k) for k in args.get("keys") or [])]

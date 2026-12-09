@@ -5,6 +5,9 @@ If both exist: Jev's answer wins when it is >= 70% confident, otherwise Claude's
 COPIES files into <output>/<Folder>/ and duplicates into <output>/_Review/duplicates/.
 On a Mac (same disk) copies are APFS clones: instant and they take no extra space.
 Originals are never moved, renamed or deleted. Also writes sorted.csv and duplicates.csv.
+
+  --move   MOVE the originals into the folders instead of copying them (instant on the same
+           drive, no extra space). The photos then leave the folder they were in.
 """
 import csv, glob, os, shutil, subprocess, sys
 
@@ -20,12 +23,7 @@ if not dest:
 if src_dir and os.path.abspath(dest).startswith(os.path.abspath(src_dir) + os.sep):
     sys.exit("Put the sorted folders outside the photos folder, or the next scan would count them twice.")
 recs = load(os.path.join(DATA, "inventory.json"))
-gone = [r for r in recs if not os.path.exists(r["path"])]
-if gone and "--people-only" not in sys.argv and os.path.exists(os.path.join(dest, "sorted.csv")):
-    # a rebuild removes the old copies first: never do that when they may be the only ones left
-    sys.exit(f"{len(gone)} of the original photos are no longer where they were scanned (for example {gone[0]['path']}). "
-             "Your sorted folders may be the only copy now, so they were left exactly as they are. "
-             "To sort again, scan the folder the photos are in now (New sort). People folders still work.")
+MOVE = "--move" in sys.argv
 cats = {c["key"]: c for c in categories()}
 dupes = load(os.path.join(DATA, "dupes.json"), [])
 
@@ -57,6 +55,8 @@ for k, v in load(OVERRIDES, {}).items():  # moves made by hand in the dashboard 
 save(os.path.join(DATA, "labels.json"), labels)
 src_info = load(os.path.join(DATA, "source.json"), {})
 src_info["sorted"] = os.path.abspath(dest)
+if MOVE:
+    src_info["moved"] = True
 save(os.path.join(DATA, "source.json"), src_info)
 shutil.copy(CATEGORIES, os.path.join(DATA, "categories.json"))
 
@@ -71,15 +71,29 @@ def copy(src, dst):
 
 
 keep = {}  # (original, folder) -> its copy from last time: a file already in the right folder is left alone
-written, copied = set(), [0]
+old_copy = {}  # original -> its file in the sorted folders from last time (not People): used when the original is gone
+now_at = {}  # original -> where it is in the sorted folders after this run (not People)
+written, copied, lost = set(), [0], [0]
+
+
+def is_people(folder):
+    return folder.replace("\\", "/").split("/")[0] == "People"
 
 
 def place(r, folder, wc, src=None):
-    """Copy one file (from src, else its original) into dest/folder (a new name if one is taken) and list it in sorted.csv."""
+    """Put one file into dest/folder (a new name if one is taken) and list it in sorted.csv.
+    Copies it, or with --move moves the original. People folders always get a copy."""
     was = keep.pop((r["path"], folder), None)
     if was and os.path.isfile(os.path.join(dest, was)):
         written.add(was)
         wc.writerow([was, folder, r["path"]])
+        if not is_people(folder):
+            now_at[r["path"]] = os.path.join(dest, was)
+        return
+    if src is None:  # the original, else where this run or the last one put it
+        src = next((p for p in (r["path"], now_at.get(r["path"]), old_copy.get(r["path"])) if p and os.path.isfile(p)), None)
+    if src is None:
+        lost[0] += 1
         return
     out_dir = os.path.join(dest, folder)
     os.makedirs(out_dir, exist_ok=True)
@@ -88,8 +102,14 @@ def place(r, folder, wc, src=None):
         b, e = os.path.splitext(r["name"])
         target = os.path.join(out_dir, f"{b}__{r['id']}{e}")
     if not os.path.exists(target):
-        copy(src or r["path"], target)
+        ours = os.path.abspath(src).startswith(os.path.abspath(dest) + os.sep)  # our own copy from last time: move it along
+        if not is_people(folder) and (MOVE or (ours and src == old_copy.get(r["path"]))):
+            shutil.move(src, target)
+        else:
+            copy(src, target)
         copied[0] += 1
+    if not is_people(folder):
+        now_at[r["path"]] = target
     written.add(os.path.relpath(target, dest))
     wc.writerow([os.path.relpath(target, dest), folder, r["path"]])
 
@@ -104,10 +124,6 @@ for p in people:  # two groups given the same name are one person
     else:
         merged[key] = {"name": p["name"].strip(), "files": list(p["files"])}
 people = list(merged.values())
-
-
-def is_people(folder):
-    return folder.replace("\\", "/").split("/")[0] == "People"
 
 
 if "--people-only" in sys.argv:  # rebuild just People/<name>; every other folder stays as it is
@@ -150,12 +166,15 @@ if "--people-only" in sys.argv:  # rebuild just People/<name>; every other folde
 
 os.makedirs(dest, exist_ok=True)
 old = os.path.join(dest, "sorted.csv")
-old_files = []
+old_rows = []
 if os.path.exists(old):  # sorting again: what is already in the right folder stays, only changes are copied
     with open(old, encoding="utf-8-sig") as f:
-        for row in csv.DictReader(f):
-            keep[(row["original_path"], row["folder"])] = row["file"]
-            old_files.append(row["file"])
+        old_rows = list(csv.DictReader(f))
+    for row in old_rows:
+        keep[(row["original_path"], row["folder"])] = row["file"]
+        if not is_people(row["folder"]):
+            old_copy[row["original_path"]] = os.path.join(dest, row["file"])
+old_files = [row["file"] for row in old_rows]
 with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") as fc, \
      open(os.path.join(dest, "duplicates.csv"), "w", newline="", encoding="utf-8") as fd:
     wc, wd = csv.writer(fc), csv.writer(fd)
@@ -172,7 +191,7 @@ with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") a
         if n % 25 == 0 or n == len(recs):
             print(f"PROGRESS {n} {len(recs)}", flush=True)
         if n % 500 == 0:
-            print(f"  copied {n}/{len(recs)}", flush=True)
+            print(f"  {'moved' if MOVE else 'copied'} {n}/{len(recs)}", flush=True)
     # People/<name>: one more copy of each photo for every named person in it (scripts/faces.py)
     for p in people:
         for i in p["files"]:
@@ -180,15 +199,22 @@ with open(os.path.join(dest, "sorted.csv"), "w", newline="", encoding="utf-8") a
                 place(byid[i], os.path.join("People", folder_name(p["name"])), wc)
 
 removed = 0
-for f in set(old_files) - written:  # copies this tool made last time that now belong in another folder
-    if os.path.isfile(os.path.join(dest, f)):
-        os.remove(os.path.join(dest, f))
+for row in old_rows:  # files from last time that belong nowhere now
+    f = os.path.join(dest, row["file"])
+    if row["file"] in written or not os.path.isfile(f):
+        continue
+    here = now_at.get(row["original_path"])
+    # only ever delete a spare: the original is still there, or the file is safely in its new folder
+    if os.path.exists(row["original_path"]) or (here and os.path.isfile(here) and os.path.abspath(here) != os.path.abspath(f)):
+        os.remove(f)
         removed += 1
 for d, subdirs, files in os.walk(dest, topdown=False):
     if d != dest and not os.listdir(d):
         os.rmdir(d)
 if old_files:
-    print(f"Already sorted files stayed where they were: {len(written) - copied[0]} kept, {copied[0]} copied, {removed} moved out", flush=True)
+    print(f"Already sorted files stayed where they were: {len(written) - copied[0]} kept, {copied[0]} {'moved' if MOVE else 'copied'}, {removed} spares removed", flush=True)
+if lost[0]:
+    print(f"  ({lost[0]} files were skipped: neither the original nor a sorted copy was found)", flush=True)
 
 counts = {}
 for r in recs:

@@ -68,7 +68,7 @@ $("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "
 let S = {};                                 // server state
 let mode = "loading";                       // setup | running | done
 let cats = [], catBy = {}, items = [], byId = {}, dupeIds = new Set(), labels = {};
-const pick = { source: null, dest: null, peek: null, advanced: false, labeler: "claude", sample: false, faces: false, typing: null };
+const pick = { source: null, dest: null, peek: null, advanced: false, labeler: "claude", sample: false, faces: false, move: false, typing: null };
 let tiles = [], run = "idle", order = [], released = 0, landed = 0, t0 = 0;
 const queue = [], flown = new Set();
 const stats = { photos: 0, videos: 0, dupes: 0, saved: 0 };
@@ -439,7 +439,10 @@ function advancedBox(files) {
       el("span", { class: "paid" }, "PAID")),
     el("label", { class: "check-row" }, el("input", { type: "checkbox", checked: pick.sample, onchange: e => { pick.sample = e.target.checked; renderPanel(); } }), "Try 200 random files first"),
     el("label", { class: "check-row" }, el("input", { type: "checkbox", checked: pick.faces, onchange: e => { pick.faces = e.target.checked; renderPanel(); } }),
-      "Also group photos by people (faces are found on this computer, never uploaded)"));
+      "Also group photos by people (faces are found on this computer, never uploaded)"),
+    el("label", { class: "check-row" }, el("input", { type: "checkbox", checked: pick.move, onchange: e => { pick.move = e.target.checked; renderPanel(); } }),
+      el("span", {}, "Move the files instead of copying them ", el("small", { class: "meta" },
+        "Instant on the same drive and uses no extra space, but the photos leave the folder they are in now."))));
 }
 
 async function saveCats(next) {
@@ -492,9 +495,10 @@ async function startSorting() {
     if (!S.jev_key) return toast("Add JEV_KEY=your-key to a .env file in this folder to use Jev.");
     if (!await confirmPaid(Math.min(files, pick.sample ? 200 : files))) return;
   }
+  if (pick.move && !confirm("Move your files into the sorted folders?\n\nThey will no longer be in the folder they are in now. Nothing is deleted.")) return;
   if (pick.labeler === "claude" && S.claude_cli === false) return toast("Claude Code isn't installed on this computer. Install it, or pick Jev under Advanced.");
   try {
-    S = await api("/api/sort", { source: pick.source, dest: pick.dest, labeler: pick.labeler, limit: pick.sample ? 200 : 0, faces: pick.faces });
+    S = await api("/api/sort", { source: pick.source, dest: pick.dest, labeler: pick.labeler, limit: pick.sample ? 200 : 0, faces: pick.faces, move: pick.move });
   } catch (e) { return; }
   runInfo = { files: pick.sample ? Math.min(200, files) : files, bytes: pick.peek ? pick.peek.bytes * (pick.sample ? Math.min(1, 200 / Math.max(1, files)) : 1) : 0 };
   beginRunning();

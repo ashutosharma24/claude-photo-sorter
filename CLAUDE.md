@@ -4,7 +4,7 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 
 ## Ground rules (never break these)
 
-1. **Never move, rename or delete the user's original photos.** The tool only reads them and makes sorted copies. If they want duplicates deleted, show them `duplicates.csv` and let them do it.
+1. **Never move, rename or delete the user's original photos** unless they tick **Move the files instead of copying them** under Advanced (`apply.py --move`); never turn that on for them. Otherwise the tool only reads them and makes sorted copies. If they want duplicates deleted, show them `duplicates.csv` and let them do it.
 2. **Ask before anything that costs money.** Jev (TypeSafe) is billed per file. Run `label_jev.py --estimate`, show the files and tokens, and wait for a yes.
 3. **Keep their photos private.** Never commit anything in `dashboard/data/`, `dashboard/peek/`, `work/`, `models/` or `.env`.
    Face grouping (`scripts/faces.py`) is opt-in and local. Don't look at face crops or name people yourself: the person names them in the dashboard. Never try to identify who someone is.
